@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MAX INTERCONNECT ERP — v2.5.0</title>
+  <title>MAX INTERCONNECT ERP — v2.6.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -50,7 +51,7 @@
             <div id="brandName" class="font-bold text-sm tracking-tight truncate">MAX INTERCONNECT</div>
             <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
               <span>ERP &amp; GST Suite</span>
-              <span id="appVersionBadge" class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">v2.5.0</span>
+              <span id="appVersionBadge" class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">v2.6.0</span>
             </div>
           </div>
         </div>
@@ -65,7 +66,7 @@
           <span id="netBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Online</span>
         </div>
         <button onclick="syncSnapshotToDatabase('manual')" class="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white transition">
-          Sync to DB Now
+          Sync to Supabase
         </button>
       </div>
     </aside>
@@ -102,7 +103,7 @@
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium text-white bg-slate-900"></div>
 
   <script>
-    const APP_VERSION = 'v2.5.0';
+    const APP_VERSION = 'v2.6.0';
     const DB_NAME = 'MaxInterconnectERP_DB';
     const DB_STORE = 'erp_store';
     const STORAGE_FALLBACK_KEY = 'MAX_INTERCONNECT_ERP_STATE_V1';
@@ -181,23 +182,8 @@
             customValue2: '12 Months for Manufacturing defects Only',
           },
           customNote: 'TERMS & CONDITIONS:\n1) Delivery Lead Time: 4-6 weeks\n2) Warranty: 12 Months for Manufacturing defects Only\n3) Delivery Terms: FOR Bangalore\n4) Payment Terms: 100% advance payment\n5) Test Report & COC: Will be provided along with the shipment',
-          apiEndpoint: 'api.php',
-          apiToken: '',
-          autoSyncDb: false,
-          lastCloudSync: '',
-          lastSyncStatus: 'Never synced',
-          driveFolder: 'MAX_INTERCONNECT_BACKUPS',
-          driveWebhookUrl: '',
-          lastDriveBackup: '',
-          lastDriveStatus: 'Never backed up',
-          githubRepo: '',
-          githubBranch: 'main',
-          githubPath: 'data/max-interconnect-erp.json',
-          githubToken: '',
-          autoSyncGithub: false,
-          lastGithubSync: '',
-          lastGithubStatus: 'Never synced',
-          currentRole: 'admin',
+          // Supabase configuration and authentication are stored separately on this device.
+        currentRole: 'admin',
           users: [
             { id: 'u_admin', name: 'System Admin', email: 'admin@maxinterconnect.com', password: 'admin123', role: 'admin', active: true },
             { id: 'u_user', name: 'Sales Executive', email: 'sales@maxinterconnect.com', password: 'sales123', role: 'user', active: true },
@@ -311,7 +297,7 @@
       const el = document.getElementById('netBadge');
       if (!el) return;
       const online = navigator.onLine;
-      el.textContent = online ? 'Online' : 'Offline';
+      el.textContent = supaSync.ready ? 'Supabase' : (online ? 'Local only' : 'Offline');
       el.className = `px-2 py-0.5 rounded-full text-[11px] font-semibold ${online ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`;
     }
 
@@ -347,12 +333,15 @@
     function mergeSnapshot(src) {
       const empty = getEmptyData();
       const safeSrc = src && typeof src === 'object' ? src : {};
+      const legacyKeys = ['apiEndpoint','apiToken','autoSyncDb','lastCloudSync','lastSyncStatus','driveFolder','driveWebhookUrl','lastDriveBackup','lastDriveStatus','githubRepo','githubBranch','githubPath','githubToken','autoSyncGithub','lastGithubSync','lastGithubStatus'];
+      const cleanSettings = { ...(safeSrc.settings || {}) };
+      legacyKeys.forEach(k => delete cleanSettings[k]);
       return {
         ...empty,
         ...safeSrc,
         settings: {
           ...empty.settings,
-          ...(safeSrc.settings || {}),
+          ...cleanSettings,
           bank: { ...empty.settings.bank, ...(safeSrc.settings?.bank || {}) },
           customFields: { ...empty.settings.customFields, ...(safeSrc.settings?.customFields || {}) },
           users: Array.isArray(safeSrc.settings?.users) && safeSrc.settings.users.length ? safeSrc.settings.users : empty.settings.users,
@@ -389,241 +378,171 @@
       }
     }
 
-    async function persistKey(key, value) {
-      state.data[key] = value;
+    const SUPA_CONFIG_KEY = 'MAX_ERP_SUPABASE_CONFIG_V1';
+    const supaSync = { client: null, channel: null, user: null, revision: null, dirty: false,
+      busy: false, timer: null, status: 'Not connected', lastSync: '', conflict: false, ready: false };
+    function supaConfig() { try { return JSON.parse(localStorage.getItem(SUPA_CONFIG_KEY) || '{}'); } catch (_) { return {}; } }
+    function supaStatus(text) {
+      supaSync.status = text;
+      const el = document.getElementById('supaStatus');
+      if (el) el.textContent = text;
+      const badge = document.getElementById('netBadge');
+      if (badge) {
+        badge.textContent = supaSync.ready ? (supaSync.conflict ? 'Conflict' : 'Supabase') : (navigator.onLine ? 'Local only' : 'Offline');
+        badge.className = `px-2 py-0.5 rounded-full text-[11px] font-semibold ${supaSync.conflict ? 'bg-rose-100 text-rose-700' : supaSync.ready ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`;
+      }
+    }
+    function cloudSafeData() {
+      const copy = JSON.parse(JSON.stringify(state.data));
+      // Legacy in-app passwords are never uploaded. Supabase Auth handles cloud access.
+      if (copy.settings) {
+        delete copy.settings.users;
+        delete copy.settings.currentRole;
+        Object.keys(copy.settings).filter(k => /token|password|webhook|github|apiEndpoint|driveFolder/i.test(k)).forEach(k => delete copy.settings[k]);
+      }
+      return copy;
+    }
+    async function localSave() {
       try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
       try {
         const db = await openIDB();
         await new Promise((resolve, reject) => {
           const tx = db.transaction(DB_STORE, 'readwrite');
           tx.objectStore(DB_STORE).put(state.data, 'snapshot');
-          tx.oncomplete = () => resolve();
+          tx.oncomplete = resolve;
           tx.onerror = () => reject(tx.error);
         });
+        db.close();
       } catch (_) {}
     }
-
+    async function persistKey(key, value) {
+      state.data[key] = value;
+      supaSync.dirty = true;
+      await localSave();
+      queueSupabaseSync();
+    }
+    function queueSupabaseSync() {
+      if (!supaSync.ready || supaSync.conflict) return;
+      clearTimeout(supaSync.timer);
+      supaSync.timer = setTimeout(() => syncSnapshotToDatabase('auto'), 850);
+    }
+    async function initializeSupabase() {
+      const cfg = supaConfig();
+      if (!cfg.url || !cfg.key) return supaStatus('Configure your Supabase project URL and publishable key.');
+      if (!window.supabase?.createClient) return supaStatus('Supabase SDK could not load. Check your connection.');
+      try {
+        if (supaSync.client && supaSync.channel) await supaSync.client.removeChannel(supaSync.channel);
+        supaSync.ready = false; supaSync.user = null; supaSync.revision = null; supaSync.channel = null;
+        supaSync.client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+        const { data: { user }, error } = await supaSync.client.auth.getUser();
+        if (error || !user) return supaStatus('Configured. Sign in with Supabase Auth to connect.');
+        supaSync.user = user;
+        await pullSnapshotFromDatabase(true);
+        supaSync.ready = true;
+        supaSync.channel = supaSync.client.channel('erp-changes-' + user.id)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'erp_snapshots', filter: 'owner_id=eq.' + user.id }, async () => {
+            if (supaSync.busy) return;
+            if (supaSync.dirty) { supaSync.conflict = true; supaStatus('Conflict: local edits pending, remote changed.'); return; }
+            await pullSnapshotFromDatabase(true);
+          }).subscribe(status => { if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') supaStatus('Realtime connection error: ' + status); });
+        supaStatus('Connected. Realtime active.');
+        if (state.route === 'settings') render();
+      } catch (err) { supaStatus('Connection error: ' + err.message); }
+    }
+    async function saveSupabaseConfig(e) {
+      e.preventDefault();
+      const url = document.getElementById('supaUrl').value.trim().replace(/\/$/, '');
+      const key = document.getElementById('supaKey').value.trim();
+      if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) || !key) return showToast('Enter a valid Supabase project URL and publishable key.', 'error');
+      localStorage.setItem(SUPA_CONFIG_KEY, JSON.stringify({ url, key }));
+      await initializeSupabase(); render(); showToast('Supabase configuration saved on this device.');
+    }
+    async function supabaseSignIn(e) {
+      e.preventDefault();
+      const client = supaSync.client;
+      if (!client) return showToast('Save project configuration first.', 'error');
+      const email = document.getElementById('supaEmail').value.trim();
+      const password = document.getElementById('supaPassword').value;
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      if (error) return showToast(error.message, 'error');
+      await initializeSupabase(); render(); showToast('Signed in to Supabase.');
+    }
+    async function supabaseSignOut() {
+      clearTimeout(supaSync.timer);
+      if (supaSync.channel) await supaSync.client.removeChannel(supaSync.channel);
+      if (supaSync.client) await supaSync.client.auth.signOut();
+      supaSync.user = null; supaSync.ready = false; supaSync.revision = null; supaSync.channel = null;
+      supaStatus('Signed out. Local cache remains on this device.'); render();
+    }
     async function syncSnapshotToDatabase(reason = 'manual') {
-      try {
-        const s = state.data.settings || {};
-        const endpoint = (s.apiEndpoint || 'api.php').trim();
-        if (!endpoint) return;
-        if (reason !== 'manual' && !s.autoSyncDb) return;
-        const headers = { 'Content-Type': 'application/json' };
-        if (s.apiToken) headers['X-ERP-Token'] = s.apiToken.trim();
-        const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ reason, data: state.data }) });
-        const json = await res.json();
-        if (!res.ok || json.ok === false) throw new Error(json.error || `HTTP ${res.status}`);
-        if (reason === 'manual') showToast(`Synced to DB (Snapshot #${json.id})`);
-        state.data.settings.lastCloudSync = json.saved_at || new Date().toISOString();
-        state.data.settings.lastSyncStatus = `Synced (#${json.id})`;
-        try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
-      } catch (err) {
-        state.data.settings.lastSyncStatus = `Error: ${err.message}`;
-        if (reason === 'manual') showToast(`DB Sync failed: ${err.message}`, 'error');
-      }
-    }
-
-    function encodeUtf8Base64(str) {
-      return btoa(unescape(encodeURIComponent(str)));
-    }
-
-    async function saveCloudSyncConfig(e) {
-      if (e) e.preventDefault();
-      const s = state.data.settings || {};
-      s.driveFolder = document.getElementById('csDriveFolder')?.value.trim() || 'MAX_INTERCONNECT_BACKUPS';
-      s.driveWebhookUrl = document.getElementById('csDriveWebhook')?.value.trim() || '';
-      s.githubRepo = document.getElementById('csGhRepo')?.value.trim() || '';
-      s.githubBranch = document.getElementById('csGhBranch')?.value.trim() || 'main';
-      s.githubPath = document.getElementById('csGhPath')?.value.trim() || 'data/max-interconnect-erp.json';
-      s.githubToken = document.getElementById('csGhToken')?.value.trim() || '';
-      s.autoSyncGithub = Boolean(document.getElementById('csGhAutoSync')?.checked);
-      await persistKey('settings', s);
-      showToast('Cloud sync settings saved.');
-      if (state.route === 'settings') render();
-    }
-
-    async function syncBackupToGoogleDrive() {
-      const s = state.data.settings || {};
-      const webhook = (s.driveWebhookUrl || '').trim();
-      const folder = (s.driveFolder || 'MAX_INTERCONNECT_BACKUPS').trim();
-      const payload = {
-        app: 'MAX INTERCONNECT ERP',
-        version: APP_VERSION,
-        folder,
-        fileName: `max-erp-backup-${todayISO()}.json`,
-        exportedAt: new Date().toISOString(),
-        data: state.data,
-      };
-      try {
-        if (!webhook) {
-          exportJSON();
-          s.lastDriveBackup = new Date().toISOString();
-          s.lastDriveStatus = 'Exported locally (add Drive Webhook URL for backend push)';
-          await persistKey('settings', s);
-          render();
-          showToast('No Drive Webhook URL set — exported JSON for manual Drive upload.');
-          return;
-        }
-        const res = await fetch(webhook, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        s.lastDriveBackup = new Date().toISOString();
-        s.lastDriveStatus = `Backed up to ${folder}`;
-        await persistKey('settings', s);
-        render();
-        showToast(`Backed up to Google Drive (${folder}).`);
-      } catch (err) {
-        s.lastDriveStatus = `Error: ${err.message}`;
-        await persistKey('settings', s);
-        render();
-        showToast(`Google Drive sync failed: ${err.message}`, 'error');
-      }
-    }
-
-    async function syncSnapshotToGithub(reason = 'manual') {
-      const s = state.data.settings || {};
-      const repo = (s.githubRepo || '').trim();
-      const branch = (s.githubBranch || 'main').trim();
-      const filePath = (s.githubPath || 'data/max-interconnect-erp.json').replace(/^\/+/, '').trim();
-      const token = (s.githubToken || '').trim();
-
-      if (reason !== 'manual' && !s.autoSyncGithub) return;
-      if (!repo || !token || !filePath) {
-        if (reason === 'manual') showToast('Configure GitHub Repo, File Path, and Token first.', 'error');
+      if (supaSync.busy) { queueSupabaseSync(); return; }
+      if (!supaSync.ready || !supaSync.user) {
+        if (reason === 'manual') showToast('Connect and sign in to Supabase first.', 'error');
         return;
       }
-
-      const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}`;
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-      };
-
+      if (supaSync.conflict) return showToast('Remote changes detected. Pull database to resolve before pushing.', 'error');
+      clearTimeout(supaSync.timer);
+      supaSync.busy = true;
+      const snapshot = cloudSafeData();
+      const fingerprint = JSON.stringify(snapshot);
+      let succeeded = false;
       try {
-        const fetchLatestSha = async () => {
-          const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`, {
-            headers,
-            cache: 'no-store',
-          });
-          if (getRes.ok) {
-            const existing = await getRes.json();
-            return existing.sha || undefined;
-          }
-          if (getRes.status === 404) return undefined;
-          throw new Error(`GET HTTP ${getRes.status}`);
-        };
-
-        const content = encodeUtf8Base64(JSON.stringify(state.data, null, 2));
-        let sha = await fetchLatestSha();
-
-        let putRes = await fetch(apiUrl, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({
-            message: `ERP auto-sync (${reason}) - ${new Date().toISOString()}`,
-            content,
-            branch,
-            ...(sha ? { sha } : {}),
-          }),
-        });
-
-        if (putRes.status === 409) {
-          sha = await fetchLatestSha();
-          putRes = await fetch(apiUrl, {
-            method: 'PUT',
-            headers,
-            body: JSON.stringify({
-              message: `ERP auto-sync (${reason}) - ${new Date().toISOString()}`,
-              content,
-              branch,
-              ...(sha ? { sha } : {}),
-            }),
-          });
+        const table = supaSync.client.from('erp_snapshots');
+        let result;
+        if (supaSync.revision === null) {
+          result = await table.insert({ owner_id: supaSync.user.id, id: 'primary', data: snapshot, revision: 1 }).select('revision').single();
+        } else {
+          result = await table.update({ data: snapshot, revision: supaSync.revision + 1, updated_at: new Date().toISOString() })
+            .eq('owner_id', supaSync.user.id).eq('id', 'primary').eq('revision', supaSync.revision).select('revision').maybeSingle();
+          if (!result.error && !result.data) throw new Error('REVISION_CONFLICT');
         }
-
-        if (!putRes.ok) {
-          let errDetail = `PUT HTTP ${putRes.status}`;
-          try {
-            const errJson = await putRes.json();
-            if (errJson?.message) errDetail += ` (${errJson.message})`;
-          } catch (_) {}
-          throw new Error(errDetail);
-        }
-        s.lastGithubSync = new Date().toISOString();
-        s.lastGithubStatus = `Synced (${reason})`;
-        try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
-        if (reason === 'manual') {
-          showToast(`Synced to GitHub: ${repo}/${filePath}`);
-          render();
-        }
+        if (result.error) throw result.error;
+        succeeded = true;
+        supaSync.revision = result.data.revision;
+        supaSync.lastSync = new Date().toISOString();
+        supaSync.dirty = JSON.stringify(cloudSafeData()) !== fingerprint;
+        supaStatus('Synced at ' + new Date(supaSync.lastSync).toLocaleString());
+        if (reason === 'manual') showToast('Supabase data synchronized.');
       } catch (err) {
-        s.lastGithubStatus = `Error: ${err.message}`;
-        if (reason === 'manual') {
-          showToast(`GitHub sync failed: ${err.message}`, 'error');
-          render();
+        if (err.message === 'REVISION_CONFLICT' || err.code === '23505') {
+          supaSync.conflict = true;
+          supaStatus('Conflict: another device changed the records. Pull to resolve.');
+        } else {
+          supaStatus('Sync failed: ' + err.message);
         }
+        if (reason === 'manual') showToast(supaSync.status, 'error');
+      } finally {
+        supaSync.busy = false;
+        if (succeeded && supaSync.dirty && !supaSync.conflict && supaSync.ready) queueSupabaseSync();
       }
     }
-
-    async function pullSnapshotFromGithub() {
-      const s = state.data.settings || {};
-      const repo = (s.githubRepo || '').trim();
-      const branch = (s.githubBranch || 'main').trim();
-      const filePath = (s.githubPath || 'data/max-interconnect-erp.json').replace(/^\/+/, '').trim();
-      const token = (s.githubToken || '').trim();
-      if (!repo || !filePath) return showToast('Configure GitHub Repo and File Path first.', 'error');
+    async function pullSnapshotFromDatabase(silent = false) {
+      if (!supaSync.client || !supaSync.user) return showToast('Sign in to Supabase first.', 'error');
+      if (supaSync.dirty && !silent && !confirm('Discard unsynchronized local changes and load the remote data?')) return;
       try {
-        const headers = { Accept: 'application/vnd.github+json' };
-        if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`, { headers, cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        const decoded = decodeURIComponent(escape(atob((json.content || '').replace(/\s+/g, ''))));
-        const parsed = JSON.parse(decoded);
-        state.data = mergeSnapshot(parsed);
-        state.data.settings.lastGithubSync = new Date().toISOString();
-        state.data.settings.lastGithubStatus = 'Pulled from GitHub';
-        await persistKey('settings', state.data.settings);
-        render();
-        showToast('Pulled database snapshot from GitHub.');
-      } catch (err) {
-        showToast(`GitHub pull failed: ${err.message}`, 'error');
-      }
+        const { data, error } = await supaSync.client.from('erp_snapshots').select('data,revision').eq('owner_id', supaSync.user.id).eq('id', 'primary').maybeSingle();
+        if (error) throw error;
+        if (silent && supaSync.dirty && data) { supaSync.conflict = true; return supaStatus('Local changes pending. Resolve before replacing from cloud.'); }
+        if (data) {
+          const localUsers = state.data.settings.users;
+          const localRole = state.data.settings.currentRole;
+          state.data = mergeSnapshot(data.data);
+          state.data.settings.users = localUsers;
+          state.data.settings.currentRole = localRole;
+          supaSync.revision = data.revision;
+          supaSync.dirty = false;
+          supaSync.conflict = false;
+          await localSave(); render();
+          supaStatus('Cloud data loaded (revision ' + data.revision + ').');
+          if (!silent) showToast('Latest Supabase data loaded.');
+        } else {
+          supaSync.revision = null;
+          supaSync.conflict = false;
+          supaStatus('No cloud records yet. Use Push Now to initialize.');
+          if (!silent) showToast('No cloud records yet. Push your local data to initialize.');
+        }
+      } catch (err) { supaStatus('Pull failed: ' + err.message); if (!silent) showToast(supaSync.status, 'error'); }
     }
-
-    function queueGithubAutoSync(reason = 'change') {
-      const s = state.data.settings || {};
-      if (!s.autoSyncGithub) return;
-      clearTimeout(window._ghAutoSyncTimer);
-      window._ghAutoSyncTimer = setTimeout(() => {
-        syncSnapshotToGithub(reason);
-      }, 600);
-    }
-
-    async function pullSnapshotFromDatabase() {
-      try {
-        const s = state.data.settings || {};
-        const endpoint = (s.apiEndpoint || 'api.php').trim();
-        const headers = {};
-        if (s.apiToken) headers['X-ERP-Token'] = s.apiToken.trim();
-        const res = await fetch(endpoint, { headers });
-        const json = await res.json();
-        if (!res.ok || json.ok === false) throw new Error(json.error || `HTTP ${res.status}`);
-        if (!json.snapshot) return showToast('No snapshot found on server.', 'error');
-        state.data = mergeSnapshot(json.snapshot);
-        await persistKey('settings', state.data.settings);
-        render();
-        showToast(`Loaded DB Snapshot #${json.id}`);
-      } catch (err) {
-        showToast(`Pull failed: ${err.message}`, 'error');
-      }
-    }
-
     // Payment Terms Helpers
     function renderPaymentTermsOptions(selected = '') {
       const terms = state.data.paymentTermsList || DEFAULT_PAYMENT_TERMS;
@@ -751,7 +670,6 @@
       }
       await persistKey('settings', state.data.settings);
       await syncSnapshotToDatabase('preview-terms-save');
-      queueGithubAutoSync('terms-save');
       showToast('Terms & Conditions updated for PDF templates.');
     }
 
@@ -1337,7 +1255,6 @@
       window._editingDocId = null;
       await persistKey('invoices', state.data.invoices);
       await syncSnapshotToDatabase(existing ? 'update-doc' : 'save-doc');
-      queueGithubAutoSync(docType === 'quotation' ? 'quotation-save' : 'sales-doc-save');
       closeModal();
       state.salesTab = docType;
       render();
@@ -1463,7 +1380,6 @@
       window._editingCustomerId = null;
       await persistKey('customers', state.data.customers);
       await syncSnapshotToDatabase('save-customer');
-      queueGithubAutoSync('customer-save');
       closeModal();
       render();
       showToast('Customer saved.');
@@ -1472,7 +1388,6 @@
       if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
       state.data.customers = state.data.customers.filter(c => c.id !== id);
       await persistKey('customers', state.data.customers);
-      queueGithubAutoSync('customer-delete');
       render();
     }
 
@@ -1833,14 +1748,12 @@
       window._editingEnquiryId = null;
       await persistKey('leads', state.data.leads);
       await syncSnapshotToDatabase('save-enquiry');
-      queueGithubAutoSync('enquiry-save');
       closeModal(); render(); showToast('Enquiry saved.');
     }
     async function deleteEnquiry(id) {
       if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
       state.data.leads = (state.data.leads || []).filter(l => l.id !== id);
       await persistKey('leads', state.data.leads);
-      queueGithubAutoSync('enquiry-delete');
       render();
     }
     function renderAccounting(el) { el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">Accounts: ${(state.data.accounts || []).length}</div>`; }
@@ -1850,36 +1763,8 @@
       el.innerHTML = `<div class="grid grid-cols-2 md:grid-cols-4 gap-4"><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">Taxable: <strong>${fmtINR(sum.taxable)}</strong></div><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">CGST: <strong>${fmtINR(sum.cgst)}</strong></div><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">SGST: <strong>${fmtINR(sum.sgst)}</strong></div><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">IGST: <strong>${fmtINR(sum.igst)}</strong></div></div>`;
     }
     function renderReports(el) {
-      el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border flex flex-wrap gap-3"><button onclick="exportJSON()" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Export JSON</button><button onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Pull DB Snapshot</button></div>`;
+      el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border flex flex-wrap items-center gap-3"><span class="text-sm">Supabase PostgreSQL is the cloud database for this ERP.</span><button onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Refresh from Supabase</button></div>`;
     }
-    function exportJSON() {
-      const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href = url; a.download = `max-erp-${APP_VERSION}-${todayISO()}.json`; a.click(); URL.revokeObjectURL(url);
-      showToast('JSON backup exported.');
-    }
-    function importJSONBackup(input) {
-      const file = input?.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const parsed = JSON.parse(String(reader.result || '{}'));
-          if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON structure.');
-          state.data = mergeSnapshot(parsed);
-          await persistKey('settings', state.data.settings);
-          await syncSnapshotToDatabase('import-json');
-          render();
-          showToast('JSON backup imported & persisted.');
-        } catch (err) {
-          showToast(`Import failed: ${err.message}`, 'error');
-        } finally {
-          input.value = '';
-        }
-      };
-      reader.readAsText(file);
-    }
-
     function renderSettings(el) {
       const s = state.data.settings;
       const role = getCurrentRole();
@@ -1934,11 +1819,6 @@
                   <div><label class="block text-xs font-medium mb-1">Branch</label><input id="setBankBranch" value="${escapeHtml(s.bank?.branch || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
                 </div>
               </div>
-              <div class="border-t border-slate-200 dark:border-slate-800 pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div><label class="block text-xs font-medium mb-1">API Endpoint</label><input id="setApiEndpoint" value="${escapeHtml(s.apiEndpoint || 'api.php')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-                <div><label class="block text-xs font-medium mb-1">API Token</label><input id="setApiToken" type="password" value="${escapeHtml(s.apiToken || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-                <label class="flex items-center gap-2 text-sm font-medium pt-6"><input id="setAutoSync" type="checkbox" ${s.autoSyncDb ? 'checked' : ''} /> Auto-sync to DB on save</label>
-              </div>
               <div class="flex flex-wrap justify-between gap-2 pt-2">
                 <div class="space-x-2">
                   <button type="button" onclick="loadDemoData()" class="px-3 py-2 rounded-lg border text-xs font-semibold">Load Demo Data</button>
@@ -1948,114 +1828,31 @@
               </div>
             </form>
 
-            <form onsubmit="saveCloudSyncConfig(event)" class="space-y-5">
-              <div>
-                <h3 class="font-bold text-sm">Cloud Sync &amp; JSON Exports</h3>
-                <p class="text-xs text-slate-500">Manage Cloud DB snapshots, JSON backups, Google Drive backup, and GitHub Repository sync.</p>
-              </div>
-              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-                  <div>
-                    <h3 class="font-bold text-sm">Cloud DB Snapshot Sync</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Push or pull full ERP snapshots via <code class="font-mono">${escapeHtml(s.apiEndpoint || 'api.php')}</code>.</p>
-                  </div>
-                  <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1 text-xs">
-                    <div class="flex justify-between"><span class="text-slate-500">Status:</span><strong class="font-mono">${escapeHtml(s.lastSyncStatus || 'Never synced')}</strong></div>
-                    <div class="flex justify-between"><span class="text-slate-500">Last Synced:</span><strong class="font-mono">${escapeHtml(s.lastCloudSync ? fmtDateDMY(s.lastCloudSync) : '—')}</strong></div>
-                    <div class="flex justify-between"><span class="text-slate-500">Auto-Sync:</span><strong>${s.autoSyncDb ? 'Enabled' : 'Disabled'}</strong></div>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="syncSnapshotToDatabase('manual').then(() => render())" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold">Push Snapshot Now</button>
-                    <button type="button" onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Pull Latest Snapshot</button>
-                  </div>
-                </div>
-
-                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-                  <div>
-                    <h3 class="font-bold text-sm">JSON Backup Exports &amp; Restore</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Download a portable JSON backup or restore a previously exported snapshot.</p>
-                  </div>
-                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                    <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Sales Docs</div><div class="text-base font-bold mt-0.5">${(state.data.invoices || []).length}</div></div>
-                    <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Customers</div><div class="text-base font-bold mt-0.5">${(state.data.customers || []).length}</div></div>
-                    <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Enquiries</div><div class="text-base font-bold mt-0.5">${(state.data.leads || []).length}</div></div>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" onclick="exportJSON()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Export JSON Backup</button>
-                    <label class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                      Import JSON Backup
-                      <input type="file" accept="application/json,.json" onchange="importJSONBackup(this)" class="hidden" />
-                    </label>
-                  </div>
-                </div>
-
-                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-                  <div>
-                    <h3 class="font-bold text-sm">Google Drive Backend Sync</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Configure your Google Apps Script / Backend Webhook URL to push backups into Google Drive.</p>
-                  </div>
-                  <div class="space-y-3 text-xs">
-                    <div>
-                      <label class="block font-medium mb-1">Drive Folder Name</label>
-                      <input id="csDriveFolder" value="${escapeHtml(s.driveFolder || 'MAX_INTERCONNECT_BACKUPS')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
-                    </div>
-                    <div>
-                      <label class="block font-medium mb-1">Google Drive Backend Webhook URL</label>
-                      <input id="csDriveWebhook" type="url" value="${escapeHtml(s.driveWebhookUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
-                    </div>
-                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1">
-                      <div class="flex justify-between"><span class="text-slate-500">Status:</span><strong class="font-mono">${escapeHtml(s.lastDriveStatus || 'Never backed up')}</strong></div>
-                      <div class="flex justify-between"><span class="text-slate-500">Last Backup:</span><strong class="font-mono">${escapeHtml(s.lastDriveBackup ? fmtDateDMY(s.lastDriveBackup) : '—')}</strong></div>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="syncBackupToGoogleDrive()" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold">Backup to Google Drive</button>
-                    <button type="submit" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Save Config</button>
-                  </div>
-                </div>
-
-                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-                  <div>
-                    <h3 class="font-bold text-sm">GitHub Repository Database Sync</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Store and sync your ERP JSON database directly in a GitHub repository.</p>
-                  </div>
-                  <div class="space-y-3 text-xs">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label class="block font-medium mb-1">Repository (owner/repo)</label>
-                        <input id="csGhRepo" value="${escapeHtml(s.githubRepo || '')}" placeholder="org/max-erp-db" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
-                      </div>
-                      <div>
-                        <label class="block font-medium mb-1">Branch</label>
-                        <input id="csGhBranch" value="${escapeHtml(s.githubBranch || 'main')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
-                      </div>
-                    </div>
-                    <div>
-                      <label class="block font-medium mb-1">JSON Database File Path</label>
-                      <input id="csGhPath" value="${escapeHtml(s.githubPath || 'data/max-interconnect-erp.json')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
-                    </div>
-                    <div>
-                      <label class="block font-medium mb-1">GitHub Personal Access Token</label>
-                      <input id="csGhToken" type="password" value="${escapeHtml(s.githubToken || '')}" placeholder="ghp_xxxxxxxxxxxx" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
-                    </div>
-                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
-                      <input id="csGhAutoSync" type="checkbox" ${s.autoSyncGithub ? 'checked' : ''} />
-                      <span class="font-medium">Auto-sync to GitHub whenever enquiries, quotations, customers, or profile change</span>
-                    </label>
-                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1">
-                      <div class="flex justify-between"><span class="text-slate-500">Status:</span><strong class="font-mono">${escapeHtml(s.lastGithubStatus || 'Never synced')}</strong></div>
-                      <div class="flex justify-between"><span class="text-slate-500">Last Sync:</span><strong class="font-mono">${escapeHtml(s.lastGithubSync ? fmtDateDMY(s.lastGithubSync) : '—')}</strong></div>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="syncSnapshotToGithub('manual')" class="px-4 py-2 rounded-xl bg-slate-900 dark:bg-brand-600 text-white text-sm font-semibold">Push to GitHub</button>
-                    <button type="button" onclick="pullSnapshotFromGithub()" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Pull from GitHub</button>
-                    <button type="submit" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Save Config</button>
-                  </div>
-                </div>
-              </div>
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div><h3 class="font-bold text-base">Supabase PostgreSQL · Real-time Synchronization</h3>
+              <p class="text-xs text-slate-500 mt-1">Replaces API snapshot, GitHub, Google Drive and JSON integrations. Syncs ERP changes to a secured PostgreSQL row, and listens for updates on other devices.</p></div>
+            <form onsubmit="saveSupabaseConfig(event)" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div><label for="supaUrl" class="block text-xs font-medium mb-1">Supabase Project URL</label><input id="supaUrl" type="url" required placeholder="https://project.supabase.co" value="${escapeHtml(supaConfig().url || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              <div><label for="supaKey" class="block text-xs font-medium mb-1">Publishable / anon key (never service_role)</label><input id="supaKey" required type="password" placeholder="sb_publishable_..." value="${escapeHtml(supaConfig().key || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              <div class="md:col-span-2"><button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Save & Connect</button></div>
             </form>
+            ${supaSync.user ? `<div class="text-sm">Signed in as <strong>${escapeHtml(supaSync.user.email)}</strong> <button type="button" onclick="supabaseSignOut()" class="ml-2 px-3 py-1.5 rounded-lg border text-xs">Sign Out</button></div>` : `
+            <form onsubmit="supabaseSignIn(event)" class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+              <div><label for="supaEmail" class="block text-xs mb-1">Supabase Auth Email</label><input id="supaEmail" type="email" autocomplete="username" required class="w-full px-3 py-2 rounded-lg border bg-transparent text-sm" /></div>
+              <div><label for="supaPassword" class="block text-xs mb-1">Password</label><input id="supaPassword" type="password" autocomplete="current-password" required class="w-full px-3 py-2 rounded-lg border bg-transparent text-sm" /></div>
+              <button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Sign In</button>
+            </form>`}
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-sm space-y-1">
+              <div><strong>Status:</strong> <span id="supaStatus">${escapeHtml(supaSync.status)}</span></div>
+              <div><strong>Cloud Revision:</strong> ${supaSync.revision ?? 'Not initialized'}</div>
+              <div><strong>Last Push:</strong> ${escapeHtml(supaSync.lastSync ? new Date(supaSync.lastSync).toLocaleString() : 'Never')}</div>
+              <div class="text-xs text-slate-500">Local IndexedDB cache is retained for offline use. Changes sync after saving. In case of a concurrent edit, pulling cloud data discards unsynced local changes.</div>
+            </div>
+            <div class="flex flex-wrap gap-2"><button type="button" onclick="syncSnapshotToDatabase('manual')" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Push Now</button>
+              <button type="button" onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Pull Latest</button></div>
+            <p class="text-xs text-amber-700 dark:text-amber-300">Before connecting: run the accompanying Supabase SQL setup and create the authorized users under Supabase Authentication. Do not paste a secret or service-role key into this page. Application Roles & Users is a separate legacy local feature, not Supabase authorization.</p>
           </div>
+        </div>
         ` : state.settingsTab === 'roles' ? `
           <div class="space-y-5">
             <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
@@ -2165,12 +1962,8 @@
         ifsc: document.getElementById('setBankIfsc').value.trim().toUpperCase(),
         branch: document.getElementById('setBankBranch').value.trim(),
       };
-      s.apiEndpoint = document.getElementById('setApiEndpoint').value.trim() || 'api.php';
-      s.apiToken = document.getElementById('setApiToken').value.trim();
-      s.autoSyncDb = document.getElementById('setAutoSync').checked;
       await persistKey('settings', s);
       await syncSnapshotToDatabase('settings-save');
-      queueGithubAutoSync('profile-save');
       render();
       showToast('Settings saved.');
     }
@@ -2205,6 +1998,7 @@
       state.data = await loadFromDB();
       updateNetworkBadge();
       render();
+      await initializeSupabase();
     });
   </script>
 </body>
