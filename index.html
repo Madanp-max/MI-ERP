@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MAX INTERCONNECT ERP v2.5.0</title>
+  <title>MAX INTERCONNECT ERP — v2.5.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -50,7 +50,7 @@
             <div id="brandName" class="font-bold text-sm tracking-tight truncate">MAX INTERCONNECT</div>
             <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
               <span>ERP &amp; GST Suite</span>
-              <span id="appVersionBadge" class="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">v2.5.0</span>
+              <span id="appVersionBadge" class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">v2.5.0</span>
             </div>
           </div>
         </div>
@@ -263,23 +263,6 @@
       if (dmyMatch) return `${dmyMatch[1]}-${dmyMatch[2]}-${dmyMatch[3]}`;
       return raw;
     }
-    function downloadPrintablePdf(docLabel = 'document') {
-      const prevTitle = document.title;
-      const safeName = String(docLabel || 'document').replace(/[^a-zA-Z0-9_-]+/g, '_');
-      document.title = `${safeName}_${fmtDateDMY(todayISO())}`;
-      try {
-        window.print();
-      } finally {
-        setTimeout(() => { document.title = prevTitle; }, 400);
-      }
-    }
-    function downloadSalesDocPdf(id) {
-      const doc = (state.data.invoices || []).find(d => d.id === id);
-      if (!doc) return showToast('Document not found.', 'error');
-      const docType = doc.docType || 'tax';
-      if (!['quotation', 'proforma', 'tax'].includes(docType)) return;
-      openDocPreview(id, true);
-    }
     function showToast(msg, type = 'success') {
       const el = document.getElementById('toast');
       if (!el) return;
@@ -457,7 +440,7 @@
       s.autoSyncGithub = Boolean(document.getElementById('csGhAutoSync')?.checked);
       await persistKey('settings', s);
       showToast('Cloud sync settings saved.');
-      if (state.route === 'settings' && state.settingsTab === 'cloud') render();
+      if (state.route === 'settings') render();
     }
 
     async function syncBackupToGoogleDrive() {
@@ -549,7 +532,6 @@
           }),
         });
 
-        // Retry once on 409 Conflict by re-fetching the latest SHA from GitHub
         if (putRes.status === 409) {
           sha = await fetchLatestSha();
           putRes = await fetch(apiUrl, {
@@ -598,7 +580,7 @@
       try {
         const headers = { Accept: 'application/vnd.github+json' };
         if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`, { headers });
+        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`, { headers, cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         const decoded = decodeURIComponent(escape(atob((json.content || '').replace(/\s+/g, ''))));
@@ -712,6 +694,8 @@
         name: 'Bharat Electronics Ltd (BEL)',
         gstin: '29AAACB5985C1ZL',
         stateCode: '29',
+        phone: '+91 80 2838 2911',
+        email: 'procurement@bel.co.in',
         billingAddress: 'Jalahalli PO, Bengaluru, Karnataka 560013',
         shippingAddress: 'IG Stores, Missile System, Bengaluru, Karnataka 560013',
       };
@@ -750,6 +734,32 @@
         render();
       }
       showToast(`Template switched to ${tplId}.`);
+    }
+
+    async function savePreviewTermsAndConditions(docId = '') {
+      const box = document.getElementById('previewTermsInput');
+      if (!box) return;
+      const termsText = box.value;
+      state.data.settings.customNote = termsText;
+      if (docId) {
+        const doc = (state.data.invoices || []).find(d => d.id === docId);
+        if (doc) doc.termsNote = termsText;
+        const po = (state.data.purchases || []).find(p => p.id === docId);
+        if (po) po.termsNote = termsText;
+        await persistKey('invoices', state.data.invoices);
+        await persistKey('purchases', state.data.purchases);
+      }
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase('preview-terms-save');
+      queueGithubAutoSync('terms-save');
+      showToast('Terms & Conditions updated for PDF templates.');
+    }
+
+    function syncPreviewTermsLive() {
+      const box = document.getElementById('previewTermsInput');
+      const display = document.getElementById('previewTermsDisplay');
+      if (!box || !display) return;
+      display.textContent = box.value || '—';
     }
 
     async function switchActiveRole(role) {
@@ -843,30 +853,6 @@
       showToast(`Signed in as ${user.name} (${user.role.toUpperCase()}).`);
     }
 
-    async function saveRoleUser(e) {
-      e.preventDefault();
-      if (!canPerform('settings')) return showToast('Only Admin can manage users.', 'error');
-      const editId = window._editingUserId;
-      const users = state.data.settings.users || [];
-      const existing = editId ? users.find(u => u.id === editId) : null;
-      const record = {
-        id: existing ? existing.id : uid('usr'),
-        name: document.getElementById('ruName').value.trim(),
-        email: document.getElementById('ruEmail').value.trim(),
-        role: document.getElementById('ruRole').value === 'admin' ? 'admin' : 'user',
-        active: document.getElementById('ruActive').checked,
-      };
-      state.data.settings.users = existing
-        ? users.map(u => u.id === existing.id ? record : u)
-        : [...users, record];
-      window._editingUserId = null;
-      await persistKey('settings', state.data.settings);
-      await syncSnapshotToDatabase(existing ? 'update-user' : 'save-user');
-      closeModal();
-      render();
-      showToast(`User "${record.name}" ${existing ? 'updated' : 'added'}.`);
-    }
-
     async function deleteRoleUser(id) {
       if (!canPerform('settings')) return showToast('Only Admin can remove users.', 'error');
       const users = state.data.settings.users || [];
@@ -880,8 +866,9 @@
 
     function renderStandardGstInvoiceHtml({
       docType = 'tax', docNumber = 'MAX-INV-2503-001', date = '', expirationDate = '',
-      customerRfq = '', customerPo = '', piNo = '', paymentTerms = '',
+      customerRfq = '', customerPo = '', quoteRef = '', piNo = '', paymentTerms = '',
       customer = null, billTo = '', shipTo = '', items = [], totals = null, tpl = '', compact = false,
+      termsNote = '', docId = '', showTermsEditor = false,
     }) {
       const s = state.data.settings || {};
       const cf = s.customFields || {};
@@ -930,7 +917,9 @@
       const formattedDate = fmtDateDMY(date);
       const formattedExp = fmtDateDMY(expirationDate || '2026-12-31');
       const resolvedPo = customerPo || customerRfq || '—';
-      const resolvedPi = piNo || (docType === 'proforma' ? docNumber : '—');
+      const resolvedQuoteRef = quoteRef || '—';
+      const resolvedPi = piNo || '—';
+      const resolvedTermsNote = (termsNote !== undefined && termsNote !== '') ? termsNote : (s.customNote || '');
       const showHsn = cf.showHsn !== false;
       const showDiscount = cf.showDiscount !== false;
 
@@ -941,11 +930,11 @@
               ${logoBlock}
               <div class="min-w-0 space-y-1">
                 <div class="font-extrabold tracking-tight uppercase ${compact ? 'text-sm' : 'text-base'}">${escapeHtml(s.companyName || 'MAX INTERCONNECT')}</div>
-                <div class="text-[10px] opacity-85 whitespace-pre-line">${escapeHtml(s.address || '')}</div>
-                <div class="text-[10px] flex flex-wrap gap-x-3">
-                  ${s.gstin ? `<span class="font-semibold">GSTIN: ${escapeHtml(s.gstin)}</span>` : ''}
-                  ${s.phone ? `<span>Ph: ${escapeHtml(s.phone)}</span>` : ''}
-                  ${s.email ? `<span>${escapeHtml(s.email)}</span>` : ''}
+                <div class="text-[10px] opacity-90 whitespace-pre-line"><strong>Address:</strong> ${escapeHtml(s.address || '—')}</div>
+                <div class="text-[10px] flex flex-wrap gap-x-3 gap-y-0.5 opacity-95">
+                  <span><strong>GSTIN:</strong> ${escapeHtml(s.gstin || '—')}</span>
+                  <span><strong>Phone:</strong> ${escapeHtml(s.phone || '—')}</span>
+                  <span><strong>Email:</strong> ${escapeHtml(s.email || '—')}</span>
                 </div>
               </div>
             </div>
@@ -955,7 +944,9 @@
                 <div class="flex justify-between gap-2"><span class="text-slate-500">Doc / Inv No:</span><strong class="font-mono">${escapeHtml(docNumber)}</strong></div>
                 <div class="flex justify-between gap-2"><span class="text-slate-500">Date:</span><strong>${escapeHtml(formattedDate || '—')}</strong></div>
                 <div class="flex justify-between gap-2"><span class="text-slate-500">Customer PO No.:</span><strong class="font-mono">${escapeHtml(resolvedPo)}</strong></div>
-                <div class="flex justify-between gap-2"><span class="text-slate-500">PI Ref No.:</span><strong class="font-mono">${escapeHtml(resolvedPi)}</strong></div>
+                ${docType === 'proforma'
+                  ? `<div class="flex justify-between gap-2"><span class="text-slate-500">Quote Ref No.:</span><strong class="font-mono">${escapeHtml(resolvedQuoteRef)}</strong></div>`
+                  : `<div class="flex justify-between gap-2"><span class="text-slate-500">PI Ref No.:</span><strong class="font-mono">${escapeHtml(resolvedPi)}</strong></div>`}
                 <div class="flex justify-between gap-2"><span class="text-slate-500">Payment Terms:</span><strong>${escapeHtml(paymentTerms || '—')}</strong></div>
                 ${docType === 'quotation' ? `<div class="flex justify-between gap-2"><span class="text-slate-500">Valid Till:</span><strong>${escapeHtml(formattedExp)}</strong></div>` : ''}
               </div>
@@ -1025,7 +1016,19 @@
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1 items-start">
             <div class="sm:col-span-7 space-y-2">
               ${cf.showBank !== false && bank.bankName ? `<div class="p-2.5 rounded border border-slate-300 bg-slate-50 text-[10px]"><strong>Bank:</strong> ${escapeHtml(bank.bankName)} | A/C: <span class="font-mono">${escapeHtml(bank.accountNo || '')}</span> | IFSC: <span class="font-mono">${escapeHtml(bank.ifsc || '')}</span></div>` : ''}
-              ${s.customNote ? `<div class="whitespace-pre-line text-slate-600 text-[10px]">${escapeHtml(s.customNote)}</div>` : ''}
+              <div class="p-2.5 rounded border border-slate-300 bg-slate-50/70 text-[10px] space-y-1">
+                <div class="font-bold uppercase tracking-wider text-slate-700">Terms &amp; Conditions</div>
+                <div id="previewTermsDisplay" class="whitespace-pre-line text-slate-700">${escapeHtml(resolvedTermsNote || '—')}</div>
+              </div>
+              ${showTermsEditor ? `
+                <div class="no-print p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <label for="previewTermsInput" class="text-[11px] font-bold text-slate-800">Custom Terms &amp; Conditions Text Box (All PDF Templates)</label>
+                    <button type="button" onclick="savePreviewTermsAndConditions('${escapeHtml(docId)}')" class="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold">Save Terms</button>
+                  </div>
+                  <textarea id="previewTermsInput" rows="4" oninput="syncPreviewTermsLive()" placeholder="Enter custom Terms & Conditions for PDF export..." class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">${escapeHtml(resolvedTermsNote)}</textarea>
+                </div>
+              ` : ''}
             </div>
             <div class="sm:col-span-5 border border-slate-300 rounded overflow-hidden">
               <div class="flex justify-between px-3 py-1.5 border-b border-slate-200"><span>Taxable</span><span>${fmtINR(taxableTotal)}</span></div>
@@ -1040,7 +1043,6 @@
       `;
     }
 
-    // Rendering
     function render() {
       state.data = mergeSnapshot(state.data);
       const s = state.data.settings || {};
@@ -1113,7 +1115,6 @@
       }
     }
 
-    // Sales
     function renderSales(el) {
       const tabs = [{ id: 'quotation', label: 'Quotation' }, { id: 'proforma', label: 'Proforma' }, { id: 'tax', label: 'Invoice' }];
       const docs = (state.data.invoices || []).filter(d => (d.docType || 'tax') === state.salesTab && (!state.search || d.docNumber.toLowerCase().includes(state.search) || (state.data.customers.find(c => c.id === d.customerId)?.name || '').toLowerCase().includes(state.search)));
@@ -1142,8 +1143,7 @@
                   <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800">${escapeHtml(d.status || 'Draft')}</span></td>
                   <td class="p-3 text-right font-semibold">${fmtINR(tot.total)}</td>
                   <td class="p-3 text-right space-x-1 whitespace-nowrap">
-                    <button onclick="openDocPreview('${d.id}')" class="px-2.5 py-1 rounded-lg border text-xs">PDF / View</button>
-                    <button onclick="downloadSalesDocPdf('${d.id}')" class="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-brand-600 text-white text-xs font-semibold">Download</button>
+                    <button onclick="openDocPreview('${d.id}')" class="px-2.5 py-1 rounded-lg border text-xs">Preview</button>
                     <button onclick="openDocModal('${d.docType || 'tax'}', '${d.id}')" class="px-2.5 py-1 rounded-lg border border-brand-200 text-brand-700 text-xs font-semibold">Edit</button>
                     ${(d.docType || 'tax') === 'tax' && (d.status || 'Draft') === 'Draft' ? `<button onclick="markInvoiceSaved('${d.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold">Mark as Saved</button>` : ''}
                     ${d.docType === 'proforma' ? `<button onclick="convertDocToTax('${d.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Create GST Invoice</button>` : ''}
@@ -1164,8 +1164,6 @@
       window._editingDocId = existing ? existing.id : null;
       const s = state.data.settings;
       const prefix = activeType === 'quotation' ? s.quotationPrefix : activeType === 'proforma' ? s.proformaPrefix : s.invoicePrefix;
-      const isInvOrPi = activeType === 'tax' || activeType === 'proforma';
-      const isQuote = activeType === 'quotation';
 
       openModal(`${existing ? 'Edit' : 'Create'} ${activeType.toUpperCase()}`, `
         <form onsubmit="saveDoc(event, '${activeType}')" class="space-y-4">
@@ -1187,9 +1185,12 @@
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            ${isInvOrPi ? `
+            ${activeType === 'proforma' ? `
               <div><label class="block text-xs font-medium mb-1">Customer PO *</label><input id="docPo" required value="${escapeHtml(existing?.customerPo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
-              <div><label class="block text-xs font-medium mb-1">PI No *</label><input id="docPiNo" required value="${escapeHtml(existing?.piNo || (activeType === 'proforma' ? (existing?.docNumber || '') : ''))}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+              <div><label class="block text-xs font-medium mb-1">Quote Ref No.</label><input id="docQuoteRef" value="${escapeHtml(existing?.quoteRef || '')}" placeholder="e.g. QTN-2026-1001" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            ` : activeType === 'tax' ? `
+              <div><label class="block text-xs font-medium mb-1">Customer PO *</label><input id="docPo" required value="${escapeHtml(existing?.customerPo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+              <div><label class="block text-xs font-medium mb-1">PI No *</label><input id="docPiNo" required value="${escapeHtml(existing?.piNo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
             ` : `
               <div><label class="block text-xs font-medium mb-1">Expiration Date</label><input id="docExp" type="date" value="${escapeHtml(existing?.expirationDate || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
               <div><label class="block text-xs font-medium mb-1">Customer RFQ #</label><input id="docRfq" value="${escapeHtml(existing?.customerRfq || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
@@ -1319,6 +1320,7 @@
         expirationDate: document.getElementById('docExp')?.value || '',
         customerRfq: document.getElementById('docRfq')?.value.trim() || '',
         customerPo: document.getElementById('docPo')?.value.trim() || existing?.customerPo || '',
+        quoteRef: document.getElementById('docQuoteRef')?.value.trim() || existing?.quoteRef || '',
         piNo: document.getElementById('docPiNo')?.value.trim() || existing?.piNo || '',
         paymentTerms: terms,
         status: existing ? existing.status : (docType === 'tax' ? 'Draft' : 'Sent'),
@@ -1384,22 +1386,21 @@
       render();
       showToast('Document deleted.');
     }
-    function openDocPreview(id, autoDownload = false) {
+
+    function openDocPreview(id) {
       const doc = (state.data.invoices || []).find(d => d.id === id);
       if (!doc) return;
       const cust = state.data.customers.find(c => c.id === doc.customerId);
       const tpl = state.data.settings?.invoiceTemplate || 'classic';
       const html = renderStandardGstInvoiceHtml({
         docType: doc.docType || 'tax', docNumber: doc.docNumber, date: doc.date, expirationDate: doc.expirationDate,
-        customerRfq: doc.customerRfq, customerPo: doc.customerPo, piNo: doc.piNo, paymentTerms: doc.paymentTerms,
+        customerRfq: doc.customerRfq, customerPo: doc.customerPo, quoteRef: doc.quoteRef, piNo: doc.piNo, paymentTerms: doc.paymentTerms,
         customer: cust, billTo: doc.billTo, shipTo: doc.shipTo, items: doc.items, totals: calcDocTotals(doc, cust),
-        tpl,
+        tpl, termsNote: doc.termsNote || '', docId: doc.id, showTermsEditor: true,
       });
-      openModal(`${doc.docNumber} Preview`, `<div id="printArea">${html}</div><div class="flex justify-end gap-2 mt-4 no-print"><button onclick="downloadPrintablePdf('${escapeHtml(doc.docNumber)}')" class="px-4 py-2 rounded-lg bg-brand-600 text-white text-sm font-semibold">Download</button></div>`);
-      if (autoDownload) setTimeout(() => downloadPrintablePdf(doc.docNumber), 120);
+      openModal(`${doc.docNumber} Preview`, `<div id="printArea">${html}</div>`);
     }
 
-    // Customers & Quick Modals
     function renderCustomers(el) {
       const list = state.data.customers || [];
       el.innerHTML = `
@@ -1475,7 +1476,6 @@
       render();
     }
 
-    // Products & Stock Inventory Tab
     function renderProducts(el) {
       const products = state.data.products || [];
       el.innerHTML = `
@@ -1570,7 +1570,6 @@
       closeModal(); render(); showToast('Stock adjusted.');
     }
 
-    // Purchases (PO Workflow)
     function renderPurchases(el) {
       const pos = state.data.purchases || [];
       el.innerHTML = `
@@ -1580,7 +1579,9 @@
         </div>
         <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
           <table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
-            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${pos.map(po => {
+            <tr><th class="p-3">PO #</th><th class="p-3">Vendor</th><th class="p-3">Date</th><th class="p-3">Status</th><th class="p-3">Payment</th><th class="p-3 text-right">Total</th><th class="p-3 text-right">Actions</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${pos.map(po => {
             const tot = calcPoTotals(po);
             return `<tr>
               <td class="p-3 font-mono font-semibold">${escapeHtml(po.poNumber)}</td>
@@ -1594,7 +1595,7 @@
               </td>
               <td class="p-3 text-right font-semibold">${fmtINR(tot.total)}</td>
               <td class="p-3 text-right space-x-1 whitespace-nowrap">
-                <button onclick="openPoPreview('${po.id}')" class="px-2 py-1 rounded-lg border text-xs">PDF View</button>
+                <button onclick="openPoPreview('${po.id}')" class="px-2 py-1 rounded-lg border text-xs">Preview</button>
                 <button onclick="openPoModal('${po.id}')" class="px-2 py-1 rounded-lg border border-brand-200 text-brand-700 text-xs font-semibold">Edit</button>
                 <button onclick="openPoPaymentModal('${po.id}')" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Apply Payment</button>
                 <button onclick="deletePo('${po.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button>
@@ -1720,14 +1721,14 @@
       await persistKey('purchases', state.data.purchases);
       closeModal(); render(); showToast('Payment applied.');
     }
-    function openPoPreview(id, autoDownload = false) {
+    function openPoPreview(id) {
       const po = (state.data.purchases || []).find(p => p.id === id);
       if (!po) return;
       const html = renderStandardGstInvoiceHtml({
         docType: 'po', docNumber: po.poNumber, date: po.date, customerPo: po.poNumber, paymentTerms: po.paymentTerms,
         customer: { name: po.vendor, gstin: '' }, items: po.items,
+        termsNote: po.termsNote || '', docId: po.id, showTermsEditor: true,
       });
-      openModal(`${po.poNumber} PDF View`, `<div id="printArea">${html}</div><div class="flex justify-end gap-2 mt-4 no-print"><button onclick="downloadPrintablePdf('${escapeHtml(po.poNumber)}')" class="px-4 py-2 rounded-lg bg-brand-600 text-white text-sm font-semibold">Download PDF</button></div>`);
       openModal(`${po.poNumber} PDF View`, `<div id="printArea">${html}</div>`);
     }
     async function deletePo(id) {
@@ -1737,34 +1738,12 @@
       render();
     }
 
-    // Expenses
     function renderExpenses(el) {
       const list = state.data.expenses || [];
       el.innerHTML = `
         <div class="flex justify-between gap-3"><h3 class="font-bold">Expenses</h3><button onclick="openExpenseModal()" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Add Expense</button></div>
         <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
           <table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500"><tr><th class="p-3">Category</th><th class="p-3">Date</th><th class="p-3">Notes</th><th class="p-3 text-right">Amount</th><th class="p-3 text-right">Actions</th></tr></thead>
-          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${list.map(x => `<tr><td class="p-3 font-semibold">${escapeHtml(x.category)}</td><td class="p-3">${escapeHtml(fmtDateDMY(x.date))}</td><td class="p-3 text-xs">${escapeHtml(x.notes || '')}</td><td class="p-3 text-right font-semibold">${fmtINR(x.amount)}</td><td class="p-3 text-right space-x-1"><button onclick="openExpensePdf('${x.id}')" class="px-2 py-1 rounded-lg border text-xs font-semibold">Download PDF</button><button onclick="deleteExpense('${x.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No expenses yet.</td></tr>'}</tbody></table>
-        </div>
-      `;
-    }
-    function openExpensePdf(id) {
-      const exp = (state.data.expenses || []).find(x => x.id === id);
-      if (!exp) return;
-      const html = `
-        <div class="p-5 text-xs bg-white text-slate-900 rounded-xl border border-slate-300 space-y-3">
-          <div class="flex items-start gap-3 pb-3 border-b-2 border-slate-900">
-            ${state.data.settings?.logoData ? `<img src="${state.data.settings.logoData}" alt="Logo" class="h-12 w-12 object-contain border rounded p-1 bg-white" />` : `<div class="h-12 w-12 rounded-lg bg-brand-600 text-white font-extrabold flex items-center justify-center">MI</div>`}
-            <div>
-              <div class="font-extrabold uppercase text-sm">${escapeHtml(state.data.settings?.companyName || 'MAX INTERCONNECT')}</div>
-              <div>Expense Voucher: <strong class="font-mono">${escapeHtml(exp.id)}</strong></div>
-              <div>Date: <strong>${escapeHtml(fmtDateDMY(exp.date))}</strong></div>
-              <div>Category: <strong>${escapeHtml(exp.category)}</strong></div>
-            </div>
-          </div>
-          <div><strong>Notes:</strong> ${escapeHtml(exp.notes || '—')}</div>
-          <div class="text-sm font-bold">Amount: ${fmtINR(exp.amount)}</div>
-        </div>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${list.map(x => `<tr><td class="p-3 font-semibold">${escapeHtml(x.category)}</td><td class="p-3">${escapeHtml(fmtDateDMY(x.date))}</td><td class="p-3 text-xs">${escapeHtml(x.notes || '')}</td><td class="p-3 text-right font-semibold">${fmtINR(x.amount)}</td><td class="p-3 text-right space-x-1"><button onclick="deleteExpense('${x.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No expenses yet.</td></tr>'}</tbody></table>
         </div>
       `;
@@ -1795,7 +1774,6 @@
       render();
     }
 
-    // Remaining Modules
     function renderCRM(el) {
       const leads = state.data.leads || [];
       el.innerHTML = `
@@ -1926,12 +1904,54 @@
 
         ${state.settingsTab === 'general' ? `
           <div class="space-y-5">
-            <form onsubmit="saveCloudSyncConfig(event)" class="space-y-5">
-              <div class="flex items-center justify-between">
+            <form onsubmit="saveSettingsForm(event)" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-5">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div><label class="block text-xs font-medium mb-1">Company Name</label><input id="setCompany" value="${escapeHtml(s.companyName)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                <div><label class="block text-xs font-medium mb-1">GSTIN</label><input id="setGstin" value="${escapeHtml(s.gstin)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">State Code</label><input id="setState" value="${escapeHtml(s.stateCode)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div><label class="block text-xs font-medium mb-1">Phone</label><input id="setPhone" value="${escapeHtml(s.phone || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                <div><label class="block text-xs font-medium mb-1">Email</label><input id="setEmail" value="${escapeHtml(s.email || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                <div><label class="block text-xs font-medium mb-1">Address</label><input id="setAddress" value="${escapeHtml(s.address || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div><label class="block text-xs font-medium mb-1">Invoice Prefix</label><input id="setInvPrefix" value="${escapeHtml(s.invoicePrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">Quotation Prefix</label><input id="setQtnPrefix" value="${escapeHtml(s.quotationPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">Proforma Prefix</label><input id="setPiPrefix" value="${escapeHtml(s.proformaPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">SKU Prefix</label><input id="setSkuPrefix" value="${escapeHtml(s.skuPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <h3 class="font-bold text-sm">Cloud Sync &amp; JSON Exports</h3>
-                  <p class="text-xs text-slate-500">Manage Cloud DB snapshots, JSON backups, Google Drive backup, and GitHub Repository sync.</p>
+                  <label class="block text-xs font-medium mb-1">Company Logo</label>
+                  <input type="file" accept="image/*" onchange="handleLogoUpload(this)" class="text-xs" />
+                  ${s.logoData ? `<img src="${s.logoData}" class="h-12 mt-2 object-contain border rounded p-1 bg-white" />` : ''}
                 </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div><label class="block text-xs font-medium mb-1">Bank Name</label><input id="setBankName" value="${escapeHtml(s.bank?.bankName || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                  <div><label class="block text-xs font-medium mb-1">Account No</label><input id="setBankAcc" value="${escapeHtml(s.bank?.accountNo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                  <div><label class="block text-xs font-medium mb-1">IFSC</label><input id="setBankIfsc" value="${escapeHtml(s.bank?.ifsc || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                  <div><label class="block text-xs font-medium mb-1">Branch</label><input id="setBankBranch" value="${escapeHtml(s.bank?.branch || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                </div>
+              </div>
+              <div class="border-t border-slate-200 dark:border-slate-800 pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div><label class="block text-xs font-medium mb-1">API Endpoint</label><input id="setApiEndpoint" value="${escapeHtml(s.apiEndpoint || 'api.php')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">API Token</label><input id="setApiToken" type="password" value="${escapeHtml(s.apiToken || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <label class="flex items-center gap-2 text-sm font-medium pt-6"><input id="setAutoSync" type="checkbox" ${s.autoSyncDb ? 'checked' : ''} /> Auto-sync to DB on save</label>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2 pt-2">
+                <div class="space-x-2">
+                  <button type="button" onclick="loadDemoData()" class="px-3 py-2 rounded-lg border text-xs font-semibold">Load Demo Data</button>
+                  <button type="button" onclick="resetCleanData()" class="px-3 py-2 rounded-lg border border-rose-300 text-rose-600 text-xs font-semibold">Clear All Data</button>
+                </div>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">Save Settings</button>
+              </div>
+            </form>
+
+            <form onsubmit="saveCloudSyncConfig(event)" class="space-y-5">
+              <div>
+                <h3 class="font-bold text-sm">Cloud Sync &amp; JSON Exports</h3>
+                <p class="text-xs text-slate-500">Manage Cloud DB snapshots, JSON backups, Google Drive backup, and GitHub Repository sync.</p>
               </div>
               <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
@@ -2131,6 +2151,9 @@
       s.companyName = document.getElementById('setCompany').value.trim() || 'MAX INTERCONNECT';
       s.gstin = document.getElementById('setGstin').value.trim().toUpperCase();
       s.stateCode = (document.getElementById('setState').value.trim() || '29').padStart(2, '0');
+      s.phone = document.getElementById('setPhone')?.value.trim() || s.phone || '';
+      s.email = document.getElementById('setEmail')?.value.trim() || s.email || '';
+      s.address = document.getElementById('setAddress')?.value.trim() || s.address || '';
       s.invoicePrefix = document.getElementById('setInvPrefix').value.trim() || 'MAX-2026-';
       s.quotationPrefix = document.getElementById('setQtnPrefix').value.trim() || 'QTN-2026-';
       s.proformaPrefix = document.getElementById('setPiPrefix').value.trim() || 'PI-2026-';
@@ -2156,7 +2179,7 @@
       state.data = mergeSnapshot({
         ...getEmptyData(),
         customers: [
-          { id: 'c1', name: 'Apex Telecom Systems', gstin: '29AABCA1234F1Z5', stateCode: '29', phone: '+91 80 4123 9000', paymentTerms: 'Net 30 Days', billingAddress: 'Peenya Industrial Area, Bengaluru, KA', shippingAddress: 'Peenya Industrial Area, Bengaluru, KA' },
+          { id: 'c1', name: 'Apex Telecom Systems', gstin: '29AABCA1234F1Z5', stateCode: '29', phone: '+91 80 4123 9000', email: 'procurement@apextelecom.in', paymentTerms: 'Net 30 Days', billingAddress: 'Peenya Industrial Area, Bengaluru, KA', shippingAddress: 'Peenya Industrial Area, Bengaluru, KA' },
         ],
         products: [
           { id: 'p1', sku: 'SKU-001', name: 'Cat6A Shielded Patch Cord 2m', hsn: '8544', unit: 'pcs', rate: 320, gstRate: 18, stock: 250, reorderLevel: 50 },
