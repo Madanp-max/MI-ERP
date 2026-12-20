@@ -184,10 +184,23 @@
           apiEndpoint: 'api.php',
           apiToken: '',
           autoSyncDb: false,
+          lastCloudSync: '',
+          lastSyncStatus: 'Never synced',
+          driveFolder: 'MAX_INTERCONNECT_BACKUPS',
+          driveWebhookUrl: '',
+          lastDriveBackup: '',
+          lastDriveStatus: 'Never backed up',
+          githubRepo: '',
+          githubBranch: 'main',
+          githubPath: 'data/max-interconnect-erp.json',
+          githubToken: '',
+          autoSyncGithub: false,
+          lastGithubSync: '',
+          lastGithubStatus: 'Never synced',
           currentRole: 'admin',
           users: [
-            { id: 'u_admin', name: 'System Admin', email: 'admin@maxinterconnect.com', role: 'admin', active: true },
-            { id: 'u_user', name: 'Sales Executive', email: 'sales@maxinterconnect.com', role: 'user', active: true },
+            { id: 'u_admin', name: 'System Admin', email: 'admin@maxinterconnect.com', password: 'admin123', role: 'admin', active: true },
+            { id: 'u_user', name: 'Sales Executive', email: 'sales@maxinterconnect.com', password: 'sales123', role: 'user', active: true },
           ],
           userPermissions: {
             canEditDocs: true,
@@ -419,9 +432,166 @@
         const json = await res.json();
         if (!res.ok || json.ok === false) throw new Error(json.error || `HTTP ${res.status}`);
         if (reason === 'manual') showToast(`Synced to DB (Snapshot #${json.id})`);
+        state.data.settings.lastCloudSync = json.saved_at || new Date().toISOString();
+        state.data.settings.lastSyncStatus = `Synced (#${json.id})`;
+        try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
       } catch (err) {
+        state.data.settings.lastSyncStatus = `Error: ${err.message}`;
         if (reason === 'manual') showToast(`DB Sync failed: ${err.message}`, 'error');
       }
+    }
+
+    function encodeUtf8Base64(str) {
+      return btoa(unescape(encodeURIComponent(str)));
+    }
+
+    async function saveCloudSyncConfig(e) {
+      if (e) e.preventDefault();
+      const s = state.data.settings || {};
+      s.driveFolder = document.getElementById('csDriveFolder')?.value.trim() || 'MAX_INTERCONNECT_BACKUPS';
+      s.driveWebhookUrl = document.getElementById('csDriveWebhook')?.value.trim() || '';
+      s.githubRepo = document.getElementById('csGhRepo')?.value.trim() || '';
+      s.githubBranch = document.getElementById('csGhBranch')?.value.trim() || 'main';
+      s.githubPath = document.getElementById('csGhPath')?.value.trim() || 'data/max-interconnect-erp.json';
+      s.githubToken = document.getElementById('csGhToken')?.value.trim() || '';
+      s.autoSyncGithub = Boolean(document.getElementById('csGhAutoSync')?.checked);
+      await persistKey('settings', s);
+      showToast('Cloud sync settings saved.');
+      if (state.route === 'settings' && state.settingsTab === 'cloud') render();
+    }
+
+    async function syncBackupToGoogleDrive() {
+      const s = state.data.settings || {};
+      const webhook = (s.driveWebhookUrl || '').trim();
+      const folder = (s.driveFolder || 'MAX_INTERCONNECT_BACKUPS').trim();
+      const payload = {
+        app: 'MAX INTERCONNECT ERP',
+        version: APP_VERSION,
+        folder,
+        fileName: `max-erp-backup-${todayISO()}.json`,
+        exportedAt: new Date().toISOString(),
+        data: state.data,
+      };
+      try {
+        if (!webhook) {
+          exportJSON();
+          s.lastDriveBackup = new Date().toISOString();
+          s.lastDriveStatus = 'Exported locally (add Drive Webhook URL for backend push)';
+          await persistKey('settings', s);
+          render();
+          showToast('No Drive Webhook URL set — exported JSON for manual Drive upload.');
+          return;
+        }
+        const res = await fetch(webhook, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        s.lastDriveBackup = new Date().toISOString();
+        s.lastDriveStatus = `Backed up to ${folder}`;
+        await persistKey('settings', s);
+        render();
+        showToast(`Backed up to Google Drive (${folder}).`);
+      } catch (err) {
+        s.lastDriveStatus = `Error: ${err.message}`;
+        await persistKey('settings', s);
+        render();
+        showToast(`Google Drive sync failed: ${err.message}`, 'error');
+      }
+    }
+
+    async function syncSnapshotToGithub(reason = 'manual') {
+      const s = state.data.settings || {};
+      const repo = (s.githubRepo || '').trim();
+      const branch = (s.githubBranch || 'main').trim();
+      const filePath = (s.githubPath || 'data/max-interconnect-erp.json').replace(/^\/+/, '').trim();
+      const token = (s.githubToken || '').trim();
+
+      if (reason !== 'manual' && !s.autoSyncGithub) return;
+      if (!repo || !token || !filePath) {
+        if (reason === 'manual') showToast('Configure GitHub Repo, File Path, and Token first.', 'error');
+        return;
+      }
+
+      const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}`;
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      };
+
+      try {
+        let sha = undefined;
+        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}`, { headers });
+        if (getRes.ok) {
+          const existing = await getRes.json();
+          sha = existing.sha;
+        } else if (getRes.status !== 404) {
+          throw new Error(`GET HTTP ${getRes.status}`);
+        }
+
+        const content = encodeUtf8Base64(JSON.stringify(state.data, null, 2));
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: `ERP auto-sync (${reason}) - ${new Date().toISOString()}`,
+            content,
+            branch,
+            ...(sha ? { sha } : {}),
+          }),
+        });
+        if (!putRes.ok) throw new Error(`PUT HTTP ${putRes.status}`);
+        s.lastGithubSync = new Date().toISOString();
+        s.lastGithubStatus = `Synced (${reason})`;
+        try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
+        if (reason === 'manual') {
+          showToast(`Synced to GitHub: ${repo}/${filePath}`);
+          render();
+        }
+      } catch (err) {
+        s.lastGithubStatus = `Error: ${err.message}`;
+        if (reason === 'manual') {
+          showToast(`GitHub sync failed: ${err.message}`, 'error');
+          render();
+        }
+      }
+    }
+
+    async function pullSnapshotFromGithub() {
+      const s = state.data.settings || {};
+      const repo = (s.githubRepo || '').trim();
+      const branch = (s.githubBranch || 'main').trim();
+      const filePath = (s.githubPath || 'data/max-interconnect-erp.json').replace(/^\/+/, '').trim();
+      const token = (s.githubToken || '').trim();
+      if (!repo || !filePath) return showToast('Configure GitHub Repo and File Path first.', 'error');
+      try {
+        const headers = { Accept: 'application/vnd.github+json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const decoded = decodeURIComponent(escape(atob((json.content || '').replace(/\s+/g, ''))));
+        const parsed = JSON.parse(decoded);
+        state.data = mergeSnapshot(parsed);
+        state.data.settings.lastGithubSync = new Date().toISOString();
+        state.data.settings.lastGithubStatus = 'Pulled from GitHub';
+        await persistKey('settings', state.data.settings);
+        render();
+        showToast('Pulled database snapshot from GitHub.');
+      } catch (err) {
+        showToast(`GitHub pull failed: ${err.message}`, 'error');
+      }
+    }
+
+    function queueGithubAutoSync(reason = 'change') {
+      const s = state.data.settings || {};
+      if (!s.autoSyncGithub) return;
+      clearTimeout(window._ghAutoSyncTimer);
+      window._ghAutoSyncTimer = setTimeout(() => {
+        syncSnapshotToGithub(reason);
+      }, 600);
     }
 
     async function pullSnapshotFromDatabase() {
@@ -580,18 +750,68 @@
         <form onsubmit="saveRoleUser(event)" class="space-y-3">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div><label class="block text-xs font-medium mb-1">Full Name *</label><input id="ruName" required value="${escapeHtml(existing?.name || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
-            <div><label class="block text-xs font-medium mb-1">Email *</label><input id="ruEmail" type="email" required value="${escapeHtml(existing?.email || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs font-medium mb-1">Email (Login ID) *</label><input id="ruEmail" type="email" required value="${escapeHtml(existing?.email || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Login Password *</label><input id="ruPassword" type="password" required value="${escapeHtml(existing?.password || '')}" placeholder="Set login password" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
             <div><label class="block text-xs font-medium mb-1">Role</label><select id="ruRole" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">
               <option value="admin" ${existing?.role === 'admin' ? 'selected' : ''}>Admin</option>
               <option value="user" ${existing?.role === 'user' ? 'selected' : ''}>User</option>
             </select></div>
-            <label class="flex items-center gap-2 text-sm font-medium pt-6"><input id="ruActive" type="checkbox" ${existing ? (existing.active !== false ? 'checked' : '') : 'checked'} /> Active Account</label>
           </div>
+          <label class="flex items-center gap-2 text-sm font-medium pt-1"><input id="ruActive" type="checkbox" ${existing ? (existing.active !== false ? 'checked' : '') : 'checked'} /> Active Account</label>
           <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">${existing ? 'Update User' : 'Save User'}</button></div>
         </form>
       `);
+    }
+
+    async function saveRoleUser(e) {
+      e.preventDefault();
+      if (!canPerform('settings')) return showToast('Only Admin can manage users.', 'error');
+      const editId = window._editingUserId;
+      const users = state.data.settings.users || [];
+      const existing = editId ? users.find(u => u.id === editId) : null;
+      const record = {
+        id: existing ? existing.id : uid('usr'),
+        name: document.getElementById('ruName').value.trim(),
+        email: document.getElementById('ruEmail').value.trim(),
+        password: document.getElementById('ruPassword').value,
+        role: document.getElementById('ruRole').value === 'admin' ? 'admin' : 'user',
+        active: document.getElementById('ruActive').checked,
+      };
+      state.data.settings.users = existing
+        ? users.map(u => u.id === existing.id ? record : u)
+        : [...users, record];
+      window._editingUserId = null;
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase(existing ? 'update-user' : 'save-user');
+      closeModal();
+      render();
+      showToast(`User "${record.name}" ${existing ? 'updated' : 'added'}.`);
+    }
+
+    function openTestLoginModal() {
+      openModal('User Login Credentials Check', `
+        <form onsubmit="verifyUserLogin(event)" class="space-y-3">
+          <div><label class="block text-xs font-medium mb-1">Email (Login ID) *</label><input id="lgEmail" type="email" required placeholder="admin@maxinterconnect.com" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          <div><label class="block text-xs font-medium mb-1">Password *</label><input id="lgPass" type="password" required placeholder="Enter password" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Sign In</button></div>
+        </form>
+      `);
+    }
+
+    async function verifyUserLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('lgEmail').value.trim().toLowerCase();
+      const pass = document.getElementById('lgPass').value;
+      const user = (state.data.settings.users || []).find(u => (u.email || '').toLowerCase() === email && u.password === pass);
+      if (!user) return showToast('Invalid email or password.', 'error');
+      if (user.active === false) return showToast('This user account is disabled.', 'error');
+      state.data.settings.currentRole = user.role === 'admin' ? 'admin' : 'user';
+      await persistKey('settings', state.data.settings);
+      closeModal();
+      render();
+      showToast(`Signed in as ${user.name} (${user.role.toUpperCase()}).`);
     }
 
     async function saveRoleUser(e) {
@@ -1086,6 +1306,7 @@
       window._editingDocId = null;
       await persistKey('invoices', state.data.invoices);
       await syncSnapshotToDatabase(existing ? 'update-doc' : 'save-doc');
+      queueGithubAutoSync(docType === 'quotation' ? 'quotation-save' : 'sales-doc-save');
       closeModal();
       state.salesTab = docType;
       render();
@@ -1212,6 +1433,7 @@
       window._editingCustomerId = null;
       await persistKey('customers', state.data.customers);
       await syncSnapshotToDatabase('save-customer');
+      queueGithubAutoSync('customer-save');
       closeModal();
       render();
       showToast('Customer saved.');
@@ -1220,6 +1442,7 @@
       if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
       state.data.customers = state.data.customers.filter(c => c.id !== id);
       await persistKey('customers', state.data.customers);
+      queueGithubAutoSync('customer-delete');
       render();
     }
 
@@ -1544,7 +1767,75 @@
     }
 
     // Remaining Modules
-    function renderCRM(el) { el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">Leads: ${(state.data.leads || []).length}</div>`; }
+    function renderCRM(el) {
+      const leads = state.data.leads || [];
+      el.innerHTML = `
+        <div class="flex justify-between items-center gap-3">
+          <div><h3 class="font-bold">Sales CRM &amp; Enquiries</h3><p class="text-xs text-slate-500">Tracked enquiries / leads: ${leads.length}</p></div>
+          <button onclick="openEnquiryModal()" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Add Enquiry</button>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+              <tr><th class="p-3">Company</th><th class="p-3">Contact</th><th class="p-3">Stage</th><th class="p-3 text-right">Value</th><th class="p-3 text-right">Actions</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+              ${leads.map(l => `<tr>
+                <td class="p-3 font-semibold">${escapeHtml(l.company || '—')}</td>
+                <td class="p-3">${escapeHtml(l.contact || '—')}</td>
+                <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800">${escapeHtml(l.stage || 'New')}</span></td>
+                <td class="p-3 text-right font-semibold">${fmtINR(l.dealValue || 0)}</td>
+                <td class="p-3 text-right space-x-1">
+                  <button onclick="openEnquiryModal('${l.id}')" class="px-2 py-1 rounded-lg border text-xs font-semibold">Edit</button>
+                  <button onclick="deleteEnquiry('${l.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button>
+                </td>
+              </tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No enquiries yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    function openEnquiryModal(editId = null) {
+      const existing = editId ? (state.data.leads || []).find(l => l.id === editId) : null;
+      window._editingEnquiryId = existing ? existing.id : null;
+      openModal(existing ? 'Edit Enquiry' : 'Add Enquiry', `
+        <form onsubmit="saveEnquiry(event)" class="space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs mb-1">Company *</label><input id="enqCompany" required value="${escapeHtml(existing?.company || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Contact Person</label><input id="enqContact" value="${escapeHtml(existing?.contact || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs mb-1">Stage</label><select id="enqStage" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${['New', 'Qualified', 'Proposal', 'Won', 'Lost'].map(st => `<option value="${st}" ${(existing?.stage || 'New') === st ? 'selected' : ''}>${st}</option>`).join('')}</select></div>
+            <div><label class="block text-xs mb-1">Est. Value</label><input id="enqVal" type="number" step="0.01" value="${escapeHtml(existing?.dealValue ?? 0)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Save Enquiry</button></div>
+        </form>
+      `);
+    }
+    async function saveEnquiry(e) {
+      e.preventDefault();
+      const existing = window._editingEnquiryId ? (state.data.leads || []).find(l => l.id === window._editingEnquiryId) : null;
+      const item = {
+        id: existing ? existing.id : uid('enq'),
+        company: document.getElementById('enqCompany').value.trim(),
+        contact: document.getElementById('enqContact').value.trim(),
+        stage: document.getElementById('enqStage').value,
+        dealValue: Number(document.getElementById('enqVal').value || 0),
+      };
+      state.data.leads = existing ? state.data.leads.map(l => l.id === existing.id ? item : l) : [...(state.data.leads || []), item];
+      window._editingEnquiryId = null;
+      await persistKey('leads', state.data.leads);
+      await syncSnapshotToDatabase('save-enquiry');
+      queueGithubAutoSync('enquiry-save');
+      closeModal(); render(); showToast('Enquiry saved.');
+    }
+    async function deleteEnquiry(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
+      state.data.leads = (state.data.leads || []).filter(l => l.id !== id);
+      await persistKey('leads', state.data.leads);
+      queueGithubAutoSync('enquiry-delete');
+      render();
+    }
     function renderAccounting(el) { el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">Accounts: ${(state.data.accounts || []).length}</div>`; }
     function renderGST(el) {
       const taxDocs = (state.data.invoices || []).filter(d => (d.docType || 'tax') === 'tax' && (d.status || 'Draft') !== 'Draft');
@@ -1558,6 +1849,28 @@
       const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `max-erp-${APP_VERSION}-${todayISO()}.json`; a.click(); URL.revokeObjectURL(url);
+      showToast('JSON backup exported.');
+    }
+    function importJSONBackup(input) {
+      const file = input?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON structure.');
+          state.data = mergeSnapshot(parsed);
+          await persistKey('settings', state.data.settings);
+          await syncSnapshotToDatabase('import-json');
+          render();
+          showToast('JSON backup imported & persisted.');
+        } catch (err) {
+          showToast(`Import failed: ${err.message}`, 'error');
+        } finally {
+          input.value = '';
+        }
+      };
+      reader.readAsText(file);
     }
 
     function renderSettings(el) {
@@ -1565,9 +1878,10 @@
       const role = getCurrentRole();
       const perms = s.userPermissions || {};
       const users = s.users || [];
+      if (state.settingsTab === 'cloud') state.settingsTab = 'general';
       el.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex gap-2 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 w-fit">
+          <div class="flex flex-wrap gap-2 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 w-fit">
             <button onclick="state.settingsTab='general'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.settingsTab === 'general' ? 'bg-brand-600 text-white' : ''}">General &amp; DB</button>
             <button onclick="state.settingsTab='templates'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.settingsTab === 'templates' ? 'bg-brand-600 text-white' : ''}">Invoice Templates</button>
             <button onclick="state.settingsTab='roles'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.settingsTab === 'roles' ? 'bg-brand-600 text-white' : ''}">Roles &amp; Users</button>
@@ -1582,92 +1896,161 @@
         </div>
 
         ${state.settingsTab === 'general' ? `
-          <form onsubmit="saveSettingsForm(event)" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-5">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><label class="block text-xs font-medium mb-1">Company Name</label><input id="setCompany" value="${escapeHtml(s.companyName)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
-              <div><label class="block text-xs font-medium mb-1">GSTIN</label><input id="setGstin" value="${escapeHtml(s.gstin)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-              <div><label class="block text-xs font-medium mb-1">State Code</label><input id="setState" value="${escapeHtml(s.stateCode)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div><label class="block text-xs font-medium mb-1">Invoice Prefix</label><input id="setInvPrefix" value="${escapeHtml(s.invoicePrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-              <div><label class="block text-xs font-medium mb-1">Quotation Prefix</label><input id="setQtnPrefix" value="${escapeHtml(s.quotationPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-              <div><label class="block text-xs font-medium mb-1">Proforma Prefix</label><input id="setPiPrefix" value="${escapeHtml(s.proformaPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-              <div><label class="block text-xs font-medium mb-1">SKU Prefix</label><input id="setSkuPrefix" value="${escapeHtml(s.skuPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-xs font-medium mb-1">Company Logo</label>
-                <input type="file" accept="image/*" onchange="handleLogoUpload(this)" class="text-xs" />
-                ${s.logoData ? `<img src="${s.logoData}" class="h-12 mt-2 object-contain border rounded p-1 bg-white" />` : ''}
+          <div class="space-y-5">
+            <form onsubmit="saveCloudSyncConfig(event)" class="space-y-5">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="font-bold text-sm">Cloud Sync &amp; JSON Exports</h3>
+                  <p class="text-xs text-slate-500">Manage Cloud DB snapshots, JSON backups, Google Drive backup, and GitHub Repository sync.</p>
+                </div>
               </div>
-              <div class="grid grid-cols-2 gap-2">
-                <div><label class="block text-xs font-medium mb-1">Bank Name</label><input id="setBankName" value="${escapeHtml(s.bank?.bankName || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
-                <div><label class="block text-xs font-medium mb-1">Account No</label><input id="setBankAcc" value="${escapeHtml(s.bank?.accountNo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-                <div><label class="block text-xs font-medium mb-1">IFSC</label><input id="setBankIfsc" value="${escapeHtml(s.bank?.ifsc || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-                <div><label class="block text-xs font-medium mb-1">Branch</label><input id="setBankBranch" value="${escapeHtml(s.bank?.branch || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+                  <div>
+                    <h3 class="font-bold text-sm">Cloud DB Snapshot Sync</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Push or pull full ERP snapshots via <code class="font-mono">${escapeHtml(s.apiEndpoint || 'api.php')}</code>.</p>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1 text-xs">
+                    <div class="flex justify-between"><span class="text-slate-500">Status:</span><strong class="font-mono">${escapeHtml(s.lastSyncStatus || 'Never synced')}</strong></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Last Synced:</span><strong class="font-mono">${escapeHtml(s.lastCloudSync ? fmtDateDMY(s.lastCloudSync) : '—')}</strong></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Auto-Sync:</span><strong>${s.autoSyncDb ? 'Enabled' : 'Disabled'}</strong></div>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="syncSnapshotToDatabase('manual').then(() => render())" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold">Push Snapshot Now</button>
+                    <button type="button" onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Pull Latest Snapshot</button>
+                  </div>
+                </div>
+
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+                  <div>
+                    <h3 class="font-bold text-sm">JSON Backup Exports &amp; Restore</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Download a portable JSON backup or restore a previously exported snapshot.</p>
+                  </div>
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Sales Docs</div><div class="text-base font-bold mt-0.5">${(state.data.invoices || []).length}</div></div>
+                    <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Customers</div><div class="text-base font-bold mt-0.5">${(state.data.customers || []).length}</div></div>
+                    <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Enquiries</div><div class="text-base font-bold mt-0.5">${(state.data.leads || []).length}</div></div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="exportJSON()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Export JSON Backup</button>
+                    <label class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                      Import JSON Backup
+                      <input type="file" accept="application/json,.json" onchange="importJSONBackup(this)" class="hidden" />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+                  <div>
+                    <h3 class="font-bold text-sm">Google Drive Backend Sync</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Configure your Google Apps Script / Backend Webhook URL to push backups into Google Drive.</p>
+                  </div>
+                  <div class="space-y-3 text-xs">
+                    <div>
+                      <label class="block font-medium mb-1">Drive Folder Name</label>
+                      <input id="csDriveFolder" value="${escapeHtml(s.driveFolder || 'MAX_INTERCONNECT_BACKUPS')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Google Drive Backend Webhook URL</label>
+                      <input id="csDriveWebhook" type="url" value="${escapeHtml(s.driveWebhookUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
+                    </div>
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1">
+                      <div class="flex justify-between"><span class="text-slate-500">Status:</span><strong class="font-mono">${escapeHtml(s.lastDriveStatus || 'Never backed up')}</strong></div>
+                      <div class="flex justify-between"><span class="text-slate-500">Last Backup:</span><strong class="font-mono">${escapeHtml(s.lastDriveBackup ? fmtDateDMY(s.lastDriveBackup) : '—')}</strong></div>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="syncBackupToGoogleDrive()" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold">Backup to Google Drive</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Save Config</button>
+                  </div>
+                </div>
+
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+                  <div>
+                    <h3 class="font-bold text-sm">GitHub Repository Database Sync</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Store and sync your ERP JSON database directly in a GitHub repository.</p>
+                  </div>
+                  <div class="space-y-3 text-xs">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label class="block font-medium mb-1">Repository (owner/repo)</label>
+                        <input id="csGhRepo" value="${escapeHtml(s.githubRepo || '')}" placeholder="org/max-erp-db" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
+                      </div>
+                      <div>
+                        <label class="block font-medium mb-1">Branch</label>
+                        <input id="csGhBranch" value="${escapeHtml(s.githubBranch || 'main')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">JSON Database File Path</label>
+                      <input id="csGhPath" value="${escapeHtml(s.githubPath || 'data/max-interconnect-erp.json')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">GitHub Personal Access Token</label>
+                      <input id="csGhToken" type="password" value="${escapeHtml(s.githubToken || '')}" placeholder="ghp_xxxxxxxxxxxx" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" />
+                    </div>
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
+                      <input id="csGhAutoSync" type="checkbox" ${s.autoSyncGithub ? 'checked' : ''} />
+                      <span class="font-medium">Auto-sync to GitHub whenever enquiries, quotations, customers, or profile change</span>
+                    </label>
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1">
+                      <div class="flex justify-between"><span class="text-slate-500">Status:</span><strong class="font-mono">${escapeHtml(s.lastGithubStatus || 'Never synced')}</strong></div>
+                      <div class="flex justify-between"><span class="text-slate-500">Last Sync:</span><strong class="font-mono">${escapeHtml(s.lastGithubSync ? fmtDateDMY(s.lastGithubSync) : '—')}</strong></div>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="syncSnapshotToGithub('manual')" class="px-4 py-2 rounded-xl bg-slate-900 dark:bg-brand-600 text-white text-sm font-semibold">Push to GitHub</button>
+                    <button type="button" onclick="pullSnapshotFromGithub()" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Pull from GitHub</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold">Save Config</button>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div class="border-t border-slate-200 dark:border-slate-800 pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><label class="block text-xs font-medium mb-1">API Endpoint</label><input id="setApiEndpoint" value="${escapeHtml(s.apiEndpoint || 'api.php')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-              <div><label class="block text-xs font-medium mb-1">API Token</label><input id="setApiToken" type="password" value="${escapeHtml(s.apiToken || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
-              <label class="flex items-center gap-2 text-sm font-medium pt-6"><input id="setAutoSync" type="checkbox" ${s.autoSyncDb ? 'checked' : ''} /> Auto-sync to DB on save</label>
-            </div>
-            <div class="flex flex-wrap justify-between gap-2 pt-2">
-              <div class="space-x-2">
-                <button type="button" onclick="loadDemoData()" class="px-3 py-2 rounded-lg border text-xs font-semibold">Load Demo Data</button>
-                <button type="button" onclick="resetCleanData()" class="px-3 py-2 rounded-lg border border-rose-300 text-rose-600 text-xs font-semibold">Clear All Data</button>
-              </div>
-              <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">Save Settings</button>
-            </div>
-          </form>
+            </form>
+          </div>
         ` : state.settingsTab === 'roles' ? `
           <div class="space-y-5">
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
-                <h3 class="font-bold text-sm">Role Switcher</h3>
-                <p class="text-xs text-slate-500">Switch between <strong>Admin</strong> (full access) and <strong>User</strong> (restricted by permissions below).</p>
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                  <button type="button" onclick="switchActiveRole('admin')" class="py-2.5 px-3 rounded-xl text-sm font-semibold border ${role === 'admin' ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 dark:border-slate-700'}">Admin Role</button>
-                  <button type="button" onclick="switchActiveRole('user')" class="py-2.5 px-3 rounded-xl text-sm font-semibold border ${role === 'user' ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 dark:border-slate-700'}">User Role</button>
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-bold text-sm">User Role Permissions</h3>
+                  <p class="text-xs text-slate-500">Control what the <strong>User</strong> role can do. <strong>Admin</strong> always has full access.</p>
                 </div>
+                <button type="button" onclick="openTestLoginModal()" class="px-3.5 py-2 rounded-lg border border-brand-600 text-brand-600 text-xs font-semibold">Sign In with Credentials</button>
               </div>
-
-              <div class="lg:col-span-2 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
-                <h3 class="font-bold text-sm">User Role Permissions</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                  <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <input type="checkbox" ${perms.canEditDocs !== false ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canEditDocs', this.checked)" />
-                    <span>Create &amp; Edit Sales Docs</span>
-                  </label>
-                  <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <input type="checkbox" ${perms.canDeleteRecords ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canDeleteRecords', this.checked)" />
-                    <span>Delete Records</span>
-                  </label>
-                  <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <input type="checkbox" ${perms.canManageSettings ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canManageSettings', this.checked)" />
-                    <span>Manage Settings &amp; Users</span>
-                  </label>
-                  <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <input type="checkbox" ${perms.canSyncDb !== false ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canSyncDb', this.checked)" />
-                    <span>Sync Snapshot to DB</span>
-                  </label>
-                </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canEditDocs !== false ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canEditDocs', this.checked)" />
+                  <span>Create &amp; Edit Sales Docs</span>
+                </label>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canDeleteRecords ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canDeleteRecords', this.checked)" />
+                  <span>Delete Records</span>
+                </label>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canManageSettings ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canManageSettings', this.checked)" />
+                  <span>Manage Settings &amp; Users</span>
+                </label>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canSyncDb !== false ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canSyncDb', this.checked)" />
+                  <span>Sync Snapshot to DB</span>
+                </label>
               </div>
             </div>
 
             <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
               <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <h3 class="font-bold text-sm">Users Directory</h3>
+                <h3 class="font-bold text-sm">Users Directory &amp; Login Credentials</h3>
                 <button type="button" onclick="openRoleUserModal()" ${role !== 'admin' ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-lg bg-brand-600 disabled:opacity-50 text-white text-xs font-semibold">+ Add User</button>
               </div>
               <table class="w-full text-sm text-left">
                 <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
-                  <tr><th class="p-3">Name</th><th class="p-3">Email</th><th class="p-3">Role</th><th class="p-3">Status</th><th class="p-3 text-right">Actions</th></tr>
+                  <tr><th class="p-3">Name</th><th class="p-3">Email (Login ID)</th><th class="p-3">Password</th><th class="p-3">Role</th><th class="p-3">Status</th><th class="p-3 text-right">Actions</th></tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                   ${users.map(u => `<tr>
                     <td class="p-3 font-semibold">${escapeHtml(u.name)}</td>
                     <td class="p-3 text-xs font-mono">${escapeHtml(u.email)}</td>
+                    <td class="p-3 text-xs font-mono">${u.password ? '••••••••' : 'Not set'}</td>
                     <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.role === 'admin' ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-700'}">${escapeHtml((u.role || 'user').toUpperCase())}</span></td>
                     <td class="p-3 text-xs">${u.active !== false ? 'Active' : 'Disabled'}</td>
                     <td class="p-3 text-right space-x-1 whitespace-nowrap">
@@ -1735,6 +2118,7 @@
       s.autoSyncDb = document.getElementById('setAutoSync').checked;
       await persistKey('settings', s);
       await syncSnapshotToDatabase('settings-save');
+      queueGithubAutoSync('profile-save');
       render();
       showToast('Settings saved.');
     }
