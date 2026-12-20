@@ -1,0 +1,2005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAX INTERCONNECT ERP — v2.6.0</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe', 300: '#a5b4fc',
+              400: '#818cf8', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca',
+              800: '#3730a3', 900: '#312e81'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #0f172a !important; }
+      #printArea { box-shadow: none !important; border: none !important; padding: 0 !important; }
+    }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.45); border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-brand-600 selection:text-white">
+  <div id="app" class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" onclick="toggleSidebar(false)" class="fixed inset-0 bg-slate-950/50 z-30 hidden lg:hidden no-print"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-68 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 no-print">
+      <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="brandBadge" class="w-10 h-10 rounded-xl bg-brand-600 text-white font-bold flex items-center justify-center shrink-0 overflow-hidden shadow-sm">MI</div>
+          <div class="min-w-0">
+            <div id="brandName" class="font-bold text-sm tracking-tight truncate">MAX INTERCONNECT</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+              <span>ERP &amp; GST Suite</span>
+              <span id="appVersionBadge" class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">v2.6.0</span>
+            </div>
+          </div>
+        </div>
+        <button onclick="toggleSidebar(false)" class="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close sidebar">✕</button>
+      </div>
+
+      <nav id="navList" class="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-1"></nav>
+
+      <div class="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="flex items-center justify-between text-xs px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/70">
+          <span class="text-slate-600 dark:text-slate-300 font-medium">Storage Mode</span>
+          <span id="netBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Online</span>
+        </div>
+        <button onclick="syncSnapshotToDatabase('manual')" class="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white transition">
+          Sync to Supabase
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-20 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 py-3 flex items-center justify-between gap-3 no-print">
+        <div class="flex items-center gap-3 min-w-0">
+          <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-700" aria-label="Toggle menu">☰</button>
+          <h1 id="pageTitle" class="text-lg font-bold truncate">Dashboard</h1>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="globalSearch" oninput="handleGlobalSearch(this.value)" type="search" placeholder="Search SKU, customer, doc..." class="hidden sm:block w-56 md:w-72 px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          <button onclick="toggleDarkMode()" class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm" title="Toggle theme">🌓</button>
+        </div>
+      </header>
+
+      <main id="mainContent" class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-6"></main>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modalBackdrop" class="fixed inset-0 z-50 bg-slate-950/60 hidden items-center justify-center p-4 no-print">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h2 id="modalTitle" class="font-bold text-base">Modal</h2>
+        <button onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+      </div>
+      <div id="modalBody" class="p-5 overflow-y-auto scrollbar-thin"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium text-white bg-slate-900"></div>
+
+  <script>
+    const APP_VERSION = 'v2.6.0';
+    const DB_NAME = 'MaxInterconnectERP_DB';
+    const DB_STORE = 'erp_store';
+    const STORAGE_FALLBACK_KEY = 'MAX_INTERCONNECT_ERP_STATE_V1';
+
+    const NAV_ITEMS = [
+      { id: 'dashboard', label: 'Dashboard', icon: '📊' },
+      { id: 'sales', label: 'Sales', icon: '🧾' },
+      { id: 'customers', label: 'Customers', icon: '🏢' },
+      { id: 'products', label: 'Products & Inventory', icon: '📦' },
+      { id: 'purchases', label: 'Purchases', icon: '🛒' },
+      { id: 'expenses', label: 'Expenses', icon: '💸' },
+      { id: 'crm', label: 'Sales CRM & Leads', icon: '🎯' },
+      { id: 'accounting', label: 'Accounting', icon: '📒' },
+      { id: 'gst', label: 'GST Reports', icon: '🏛️' },
+      { id: 'reports', label: 'Reports', icon: '📈' },
+      { id: 'settings', label: 'Settings', icon: '⚙️' },
+    ];
+
+    const TEMPLATES = [
+      { id: 'classic', name: 'Classic GST', desc: 'Traditional bordered tax layout with HSN & GST summary.' },
+      { id: 'modern', name: 'Modern Split', desc: 'Clean two-column header with accent badges.' },
+      { id: 'compact', name: 'Compact Retail', desc: 'Dense item grid for high-line-count quotes.' },
+      { id: 'executive', name: 'Executive Dark', desc: 'High-contrast dark header bar with crisp totals.' },
+      { id: 'minimal', name: 'Minimal Clean', desc: 'Whitespace-first typography with subtle dividers.' },
+    ];
+
+    const DEFAULT_PAYMENT_TERMS = [
+      '100% Advance',
+      'Net 15 Days',
+      'Net 30 Days',
+      'Net 45 Days',
+      'Net 60 Days',
+      '50% Advance, 50% Against Dispatch',
+    ];
+
+    const state = {
+      route: 'dashboard',
+      salesTab: 'quotation',
+      productTab: 'catalog',
+      settingsTab: 'general',
+      search: '',
+      dark: false,
+      revenueChart: null,
+      data: getEmptyData(),
+    };
+
+    function getEmptyData() {
+      return {
+        settings: {
+          companyName: 'MAX INTERCONNECT',
+          gstin: '29ACGFM0892C1Z6',
+          stateCode: '29',
+          phone: '7259444116',
+          email: 'sales@maxinterconnect.com',
+          website: 'www.maxinterconnect.com',
+          address: 'No 905, 2nd Floor, 5th cross, ITI Layout, Kengeri Main Rd, Nagarbhavi Stage2, Bengaluru-560072 Karnataka',
+          logoData: '',
+          invoicePrefix: 'MAX-INV-2503-',
+          quotationPrefix: 'QTN-2026-',
+          proformaPrefix: 'PI-2026-',
+          poPrefix: 'PO-2026-',
+          skuPrefix: 'SKU-',
+          nextInvoiceNum: 1001,
+          bank: { holder: 'MAX INTERCONNECT', bankName: 'Kotak Mahindra Bank', accountNo: '0052663604', ifsc: 'KKBK0008339', branch: '' },
+          invoiceTemplate: 'classic',
+          customFields: {
+            showHsn: true,
+            showDiscount: true,
+            showPo: true,
+            showVehicle: true,
+            showBank: true,
+            showSignatory: true,
+            customLabel1: 'Drawing Rev',
+            customValue1: '',
+            customLabel2: 'Warranty',
+            customValue2: '12 Months for Manufacturing defects Only',
+          },
+          customNote: 'TERMS & CONDITIONS:\n1) Delivery Lead Time: 4-6 weeks\n2) Warranty: 12 Months for Manufacturing defects Only\n3) Delivery Terms: FOR Bangalore\n4) Payment Terms: 100% advance payment\n5) Test Report & COC: Will be provided along with the shipment',
+          // Supabase configuration and authentication are stored separately on this device.
+        currentRole: 'admin',
+          users: [
+            { id: 'u_admin', name: 'System Admin', email: 'admin@maxinterconnect.com', password: 'admin123', role: 'admin', active: true },
+            { id: 'u_user', name: 'Sales Executive', email: 'sales@maxinterconnect.com', password: 'sales123', role: 'user', active: true },
+          ],
+          userPermissions: {
+            canEditDocs: true,
+            canDeleteRecords: false,
+            canManageSettings: false,
+            canSyncDb: true,
+          },
+        },
+        paymentTermsList: [...DEFAULT_PAYMENT_TERMS],
+        customers: [],
+        products: [],
+        customerProductLinks: [],
+        invoices: [],
+        purchases: [],
+        expenses: [],
+        stockMovements: [],
+        leads: [],
+        boms: [],
+        journals: [],
+        accounts: [
+          { id: 'a1', code: '1001', name: 'Cash in Hand', type: 'Asset', balance: 0 },
+          { id: 'a2', code: '1002', name: 'Bank Account', type: 'Asset', balance: 0 },
+          { id: 'a3', code: '1100', name: 'Accounts Receivable', type: 'Asset', balance: 0 },
+          { id: 'a4', code: '1200', name: 'Inventory Asset', type: 'Asset', balance: 0 },
+          { id: 'a5', code: '2001', name: 'Accounts Payable', type: 'Liability', balance: 0 },
+          { id: 'a6', code: '2100', name: 'GST Output Payable', type: 'Liability', balance: 0 },
+          { id: 'a7', code: '2150', name: 'GST Input Tax Credit', type: 'Asset', balance: 0 },
+          { id: 'a8', code: '3001', name: 'Share Capital', type: 'Equity', balance: 0 },
+          { id: 'a9', code: '4001', name: 'Sales Revenue', type: 'Revenue', balance: 0 },
+          { id: 'a10', code: '5001', name: 'COGS & Raw Materials', type: 'Expense', balance: 0 },
+        ],
+      };
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+    function todayISO() {
+      try {
+        const now = new Date();
+        const tzOffset = now.getTimezoneOffset() * 60000;
+        return new Date(now.getTime() - tzOffset).toISOString().slice(0, 10);
+      } catch (_) {
+        return new Date().toISOString().slice(0, 10);
+      }
+    }
+    function escapeHtml(v) {
+      return String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+    function fmtINR(n) {
+      const val = Number(n || 0);
+      return '₹' + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtDateDMY(val) {
+      if (!val) return '';
+      const raw = String(val).trim();
+      const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (isoMatch) return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+      const dmyMatch = raw.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+      if (dmyMatch) return `${dmyMatch[1]}-${dmyMatch[2]}-${dmyMatch[3]}`;
+      return raw;
+    }
+    function showToast(msg, type = 'success') {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium text-white ${type === 'error' ? 'bg-rose-600' : 'bg-slate-900 dark:bg-brand-600'}`;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+    function openModal(title, html) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = html;
+      const bd = document.getElementById('modalBackdrop');
+      bd.classList.remove('hidden');
+      bd.classList.add('flex');
+    }
+    function closeModal() {
+      const bd = document.getElementById('modalBackdrop');
+      bd.classList.add('hidden');
+      bd.classList.remove('flex');
+    }
+    function toggleSidebar(force) {
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebarBackdrop');
+      const isOpen = !sb.classList.contains('-translate-x-full');
+      const next = typeof force === 'boolean' ? force : !isOpen;
+      sb.classList.toggle('-translate-x-full', !next);
+      bd.classList.toggle('hidden', !next);
+    }
+    function toggleDarkMode() {
+      state.dark = !state.dark;
+      document.documentElement.classList.toggle('dark', state.dark);
+      localStorage.setItem('MAX_ERP_DARK', state.dark ? '1' : '0');
+      render();
+    }
+    function handleGlobalSearch(val) {
+      state.search = (val || '').trim().toLowerCase();
+      render();
+    }
+    function navigate(route) {
+      state.route = route;
+      toggleSidebar(false);
+      render();
+    }
+    function updateNetworkBadge() {
+      const el = document.getElementById('netBadge');
+      if (!el) return;
+      const online = navigator.onLine;
+      el.textContent = supaSync.ready ? 'Supabase' : (online ? 'Local only' : 'Offline');
+      el.className = `px-2 py-0.5 rounded-full text-[11px] font-semibold ${online ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`;
+    }
+
+    function openIDB() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('No IDB'));
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function loadFromDB() {
+      try {
+        const db = await openIDB();
+        const val = await new Promise((resolve, reject) => {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const req = tx.objectStore(DB_STORE).get('snapshot');
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        if (val && typeof val === 'object') return mergeSnapshot(val);
+      } catch (_) {}
+      try {
+        const raw = localStorage.getItem(STORAGE_FALLBACK_KEY);
+        if (raw) return mergeSnapshot(JSON.parse(raw));
+      } catch (_) {}
+      return getEmptyData();
+    }
+    function mergeSnapshot(src) {
+      const empty = getEmptyData();
+      const safeSrc = src && typeof src === 'object' ? src : {};
+      const legacyKeys = ['apiEndpoint','apiToken','autoSyncDb','lastCloudSync','lastSyncStatus','driveFolder','driveWebhookUrl','lastDriveBackup','lastDriveStatus','githubRepo','githubBranch','githubPath','githubToken','autoSyncGithub','lastGithubSync','lastGithubStatus'];
+      const cleanSettings = { ...(safeSrc.settings || {}) };
+      legacyKeys.forEach(k => delete cleanSettings[k]);
+      return {
+        ...empty,
+        ...safeSrc,
+        settings: {
+          ...empty.settings,
+          ...cleanSettings,
+          bank: { ...empty.settings.bank, ...(safeSrc.settings?.bank || {}) },
+          customFields: { ...empty.settings.customFields, ...(safeSrc.settings?.customFields || {}) },
+          users: Array.isArray(safeSrc.settings?.users) && safeSrc.settings.users.length ? safeSrc.settings.users : empty.settings.users,
+          userPermissions: { ...empty.settings.userPermissions, ...(safeSrc.settings?.userPermissions || {}) },
+        },
+        paymentTermsList: Array.isArray(safeSrc.paymentTermsList) && safeSrc.paymentTermsList.length ? safeSrc.paymentTermsList : empty.paymentTermsList,
+        customers: Array.isArray(safeSrc.customers) ? safeSrc.customers : empty.customers,
+        products: Array.isArray(safeSrc.products) ? safeSrc.products : empty.products,
+        customerProductLinks: Array.isArray(safeSrc.customerProductLinks) ? safeSrc.customerProductLinks : empty.customerProductLinks,
+        invoices: Array.isArray(safeSrc.invoices) ? safeSrc.invoices : empty.invoices,
+        purchases: Array.isArray(safeSrc.purchases) ? safeSrc.purchases : empty.purchases,
+        expenses: Array.isArray(safeSrc.expenses) ? safeSrc.expenses : empty.expenses,
+        stockMovements: Array.isArray(safeSrc.stockMovements) ? safeSrc.stockMovements : empty.stockMovements,
+        leads: Array.isArray(safeSrc.leads) ? safeSrc.leads : empty.leads,
+        boms: Array.isArray(safeSrc.boms) ? safeSrc.boms : empty.boms,
+        journals: Array.isArray(safeSrc.journals) ? safeSrc.journals : empty.journals,
+        accounts: Array.isArray(safeSrc.accounts) && safeSrc.accounts.length ? safeSrc.accounts : empty.accounts,
+      };
+    }
+
+    function getCurrentRole() {
+      return state.data.settings?.currentRole === 'user' ? 'user' : 'admin';
+    }
+    function canPerform(action) {
+      const role = getCurrentRole();
+      if (role === 'admin') return true;
+      const perms = state.data.settings?.userPermissions || {};
+      switch (action) {
+        case 'delete': return Boolean(perms.canDeleteRecords);
+        case 'settings': return Boolean(perms.canManageSettings);
+        case 'sync': return Boolean(perms.canSyncDb);
+        case 'editDoc': return perms.canEditDocs !== false;
+        default: return true;
+      }
+    }
+
+    const SUPA_CONFIG_KEY = 'MAX_ERP_SUPABASE_CONFIG_V1';
+    const supaSync = { client: null, channel: null, user: null, revision: null, dirty: false,
+      busy: false, timer: null, status: 'Not connected', lastSync: '', conflict: false, ready: false };
+    function supaConfig() { try { return JSON.parse(localStorage.getItem(SUPA_CONFIG_KEY) || '{}'); } catch (_) { return {}; } }
+    function supaStatus(text) {
+      supaSync.status = text;
+      const el = document.getElementById('supaStatus');
+      if (el) el.textContent = text;
+      const badge = document.getElementById('netBadge');
+      if (badge) {
+        badge.textContent = supaSync.ready ? (supaSync.conflict ? 'Conflict' : 'Supabase') : (navigator.onLine ? 'Local only' : 'Offline');
+        badge.className = `px-2 py-0.5 rounded-full text-[11px] font-semibold ${supaSync.conflict ? 'bg-rose-100 text-rose-700' : supaSync.ready ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`;
+      }
+    }
+    function cloudSafeData() {
+      const copy = JSON.parse(JSON.stringify(state.data));
+      // Legacy in-app passwords are never uploaded. Supabase Auth handles cloud access.
+      if (copy.settings) {
+        delete copy.settings.users;
+        delete copy.settings.currentRole;
+        Object.keys(copy.settings).filter(k => /token|password|webhook|github|apiEndpoint|driveFolder/i.test(k)).forEach(k => delete copy.settings[k]);
+      }
+      return copy;
+    }
+    async function localSave() {
+      try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
+      try {
+        const db = await openIDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(DB_STORE, 'readwrite');
+          tx.objectStore(DB_STORE).put(state.data, 'snapshot');
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch (_) {}
+    }
+    async function persistKey(key, value) {
+      state.data[key] = value;
+      supaSync.dirty = true;
+      await localSave();
+      queueSupabaseSync();
+    }
+    function queueSupabaseSync() {
+      if (!supaSync.ready || supaSync.conflict) return;
+      clearTimeout(supaSync.timer);
+      supaSync.timer = setTimeout(() => syncSnapshotToDatabase('auto'), 850);
+    }
+    async function initializeSupabase() {
+      const cfg = supaConfig();
+      if (!cfg.url || !cfg.key) return supaStatus('Configure your Supabase project URL and publishable key.');
+      if (!window.supabase?.createClient) return supaStatus('Supabase SDK could not load. Check your connection.');
+      try {
+        if (supaSync.client && supaSync.channel) await supaSync.client.removeChannel(supaSync.channel);
+        supaSync.ready = false; supaSync.user = null; supaSync.revision = null; supaSync.channel = null;
+        supaSync.client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+        const { data: { user }, error } = await supaSync.client.auth.getUser();
+        if (error || !user) return supaStatus('Configured. Sign in with Supabase Auth to connect.');
+        supaSync.user = user;
+        await pullSnapshotFromDatabase(true);
+        supaSync.ready = true;
+        supaSync.channel = supaSync.client.channel('erp-changes-' + user.id)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'erp_snapshots', filter: 'owner_id=eq.' + user.id }, async () => {
+            if (supaSync.busy) return;
+            if (supaSync.dirty) { supaSync.conflict = true; supaStatus('Conflict: local edits pending, remote changed.'); return; }
+            await pullSnapshotFromDatabase(true);
+          }).subscribe(status => { if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') supaStatus('Realtime connection error: ' + status); });
+        supaStatus('Connected. Realtime active.');
+        if (state.route === 'settings') render();
+      } catch (err) { supaStatus('Connection error: ' + err.message); }
+    }
+    async function saveSupabaseConfig(e) {
+      e.preventDefault();
+      const url = document.getElementById('supaUrl').value.trim().replace(/\/$/, '');
+      const key = document.getElementById('supaKey').value.trim();
+      if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) || !key) return showToast('Enter a valid Supabase project URL and publishable key.', 'error');
+      localStorage.setItem(SUPA_CONFIG_KEY, JSON.stringify({ url, key }));
+      await initializeSupabase(); render(); showToast('Supabase configuration saved on this device.');
+    }
+    async function supabaseSignIn(e) {
+      e.preventDefault();
+      const client = supaSync.client;
+      if (!client) return showToast('Save project configuration first.', 'error');
+      const email = document.getElementById('supaEmail').value.trim();
+      const password = document.getElementById('supaPassword').value;
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      if (error) return showToast(error.message, 'error');
+      await initializeSupabase(); render(); showToast('Signed in to Supabase.');
+    }
+    async function supabaseSignOut() {
+      clearTimeout(supaSync.timer);
+      if (supaSync.channel) await supaSync.client.removeChannel(supaSync.channel);
+      if (supaSync.client) await supaSync.client.auth.signOut();
+      supaSync.user = null; supaSync.ready = false; supaSync.revision = null; supaSync.channel = null;
+      supaStatus('Signed out. Local cache remains on this device.'); render();
+    }
+    async function syncSnapshotToDatabase(reason = 'manual') {
+      if (supaSync.busy) { queueSupabaseSync(); return; }
+      if (!supaSync.ready || !supaSync.user) {
+        if (reason === 'manual') showToast('Connect and sign in to Supabase first.', 'error');
+        return;
+      }
+      if (supaSync.conflict) return showToast('Remote changes detected. Pull database to resolve before pushing.', 'error');
+      clearTimeout(supaSync.timer);
+      supaSync.busy = true;
+      const snapshot = cloudSafeData();
+      const fingerprint = JSON.stringify(snapshot);
+      let succeeded = false;
+      try {
+        const table = supaSync.client.from('erp_snapshots');
+        let result;
+        if (supaSync.revision === null) {
+          result = await table.insert({ owner_id: supaSync.user.id, id: 'primary', data: snapshot, revision: 1 }).select('revision').single();
+        } else {
+          result = await table.update({ data: snapshot, revision: supaSync.revision + 1, updated_at: new Date().toISOString() })
+            .eq('owner_id', supaSync.user.id).eq('id', 'primary').eq('revision', supaSync.revision).select('revision').maybeSingle();
+          if (!result.error && !result.data) throw new Error('REVISION_CONFLICT');
+        }
+        if (result.error) throw result.error;
+        succeeded = true;
+        supaSync.revision = result.data.revision;
+        supaSync.lastSync = new Date().toISOString();
+        supaSync.dirty = JSON.stringify(cloudSafeData()) !== fingerprint;
+        supaStatus('Synced at ' + new Date(supaSync.lastSync).toLocaleString());
+        if (reason === 'manual') showToast('Supabase data synchronized.');
+      } catch (err) {
+        if (err.message === 'REVISION_CONFLICT' || err.code === '23505') {
+          supaSync.conflict = true;
+          supaStatus('Conflict: another device changed the records. Pull to resolve.');
+        } else {
+          supaStatus('Sync failed: ' + err.message);
+        }
+        if (reason === 'manual') showToast(supaSync.status, 'error');
+      } finally {
+        supaSync.busy = false;
+        if (succeeded && supaSync.dirty && !supaSync.conflict && supaSync.ready) queueSupabaseSync();
+      }
+    }
+    async function pullSnapshotFromDatabase(silent = false) {
+      if (!supaSync.client || !supaSync.user) return showToast('Sign in to Supabase first.', 'error');
+      if (supaSync.dirty && !silent && !confirm('Discard unsynchronized local changes and load the remote data?')) return;
+      try {
+        const { data, error } = await supaSync.client.from('erp_snapshots').select('data,revision').eq('owner_id', supaSync.user.id).eq('id', 'primary').maybeSingle();
+        if (error) throw error;
+        if (silent && supaSync.dirty && data) { supaSync.conflict = true; return supaStatus('Local changes pending. Resolve before replacing from cloud.'); }
+        if (data) {
+          const localUsers = state.data.settings.users;
+          const localRole = state.data.settings.currentRole;
+          state.data = mergeSnapshot(data.data);
+          state.data.settings.users = localUsers;
+          state.data.settings.currentRole = localRole;
+          supaSync.revision = data.revision;
+          supaSync.dirty = false;
+          supaSync.conflict = false;
+          await localSave(); render();
+          supaStatus('Cloud data loaded (revision ' + data.revision + ').');
+          if (!silent) showToast('Latest Supabase data loaded.');
+        } else {
+          supaSync.revision = null;
+          supaSync.conflict = false;
+          supaStatus('No cloud records yet. Use Push Now to initialize.');
+          if (!silent) showToast('No cloud records yet. Push your local data to initialize.');
+        }
+      } catch (err) { supaStatus('Pull failed: ' + err.message); if (!silent) showToast(supaSync.status, 'error'); }
+    }
+    // Payment Terms Helpers
+    function renderPaymentTermsOptions(selected = '') {
+      const terms = state.data.paymentTermsList || DEFAULT_PAYMENT_TERMS;
+      const list = selected && !terms.includes(selected) ? [selected, ...terms] : terms;
+      return `<option value="">Select payment terms...</option>` + list.map(t => `<option value="${escapeHtml(t)}" ${t === selected ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+    }
+    function openAddPaymentTermModal(targetSelectId = '') {
+      window._termTargetSelectId = targetSelectId;
+      openModal('Add Payment Terms', `
+        <form onsubmit="saveNewPaymentTerm(event)" class="space-y-3">
+          <div><label class="block text-xs font-medium mb-1">Payment Terms Label *</label><input id="newTermInput" required placeholder="e.g. Net 21 Days / LC 60 Days" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Add Term</button></div>
+        </form>
+      `);
+    }
+    async function saveNewPaymentTerm(e) {
+      e.preventDefault();
+      const term = document.getElementById('newTermInput').value.trim();
+      if (!term) return;
+      const list = state.data.paymentTermsList || [...DEFAULT_PAYMENT_TERMS];
+      if (!list.includes(term)) list.push(term);
+      await persistKey('paymentTermsList', list);
+      await syncSnapshotToDatabase('save-payment-term');
+      const targetId = window._termTargetSelectId;
+      closeModal();
+      const sel = targetId ? document.getElementById(targetId) : null;
+      if (sel) {
+        sel.innerHTML = renderPaymentTermsOptions(term);
+        sel.value = term;
+      } else {
+        render();
+      }
+      showToast(`Payment term "${term}" added.`);
+    }
+
+    // Calculations & GST Template Renderer
+    function calcDocTotals(doc, customer) {
+      const sellerState = state.data.settings?.stateCode || '29';
+      const buyerState = customer?.stateCode || sellerState;
+      const isInter = sellerState !== buyerState;
+      let taxable = 0, cgst = 0, sgst = 0, igst = 0;
+      (doc.items || []).forEach(it => {
+        const gross = Number(it.qty || 0) * Number(it.rate || 0);
+        const disc = gross * (Number(it.discount || 0) / 100);
+        const lineTaxable = Math.max(0, gross - disc);
+        const tax = lineTaxable * (Number(it.gstRate || 0) / 100);
+        taxable += lineTaxable;
+        if (isInter) igst += tax;
+        else { cgst += tax / 2; sgst += tax / 2; }
+      });
+      return { taxable, cgst, sgst, igst, total: taxable + cgst + sgst + igst, isInter };
+    }
+
+    function calcPoTotals(po) {
+      const subtotal = (po.items || []).reduce((s, it) => s + Number(it.qty || 0) * Number(it.rate || 0), 0);
+      const gst = (po.items || []).reduce((s, it) => s + (Number(it.qty || 0) * Number(it.rate || 0)) * (Number(it.gstRate ?? 18) / 100), 0);
+      return { subtotal, gst, total: subtotal + gst };
+    }
+
+    function getLinkedPricing(customerId, productId) {
+      return (state.data.customerProductLinks || []).find(l => l.customerId === customerId && l.productId === productId) || null;
+    }
+
+    function renderTemplatePreviewHtml(tplId) {
+      const s = state.data.settings || {};
+      const tpl = TEMPLATES.some(t => t.id === tplId) ? tplId : 'classic';
+      const sampleCustomer = {
+        name: 'Bharat Electronics Ltd (BEL)',
+        gstin: '29AAACB5985C1ZL',
+        stateCode: '29',
+        phone: '+91 80 2838 2911',
+        email: 'procurement@bel.co.in',
+        billingAddress: 'Jalahalli PO, Bengaluru, Karnataka 560013',
+        shippingAddress: 'IG Stores, Missile System, Bengaluru, Karnataka 560013',
+      };
+      const sampleItems = [
+        {
+          partNumber: 'MI-2026068-1',
+          customerPartNo: 'BEL-OM3-4F',
+          description: 'CA ASSY OM3 4F MM -EB JR SQ FLG L-4.2M',
+          hsn: '85447090',
+          leadTime: '4-6 weeks',
+          um: 'nos',
+          qty: 2,
+          rate: 60194.32,
+          discount: 0,
+          gstRate: 18,
+        },
+      ];
+      return renderStandardGstInvoiceHtml({
+        docType: 'tax',
+        docNumber: `${s.invoicePrefix || 'MAX-INV-2503-'}001`,
+        date: '26/03/2026',
+        customer: sampleCustomer,
+        items: sampleItems,
+        tpl,
+        compact: true,
+      });
+    }
+
+    async function selectInvoiceTemplate(tplId) {
+      state.data.settings.invoiceTemplate = tplId;
+      await persistKey('settings', state.data.settings);
+      const previewEl = document.getElementById('templateLivePreview');
+      if (previewEl) {
+        previewEl.innerHTML = renderTemplatePreviewHtml(tplId);
+      } else {
+        render();
+      }
+      showToast(`Template switched to ${tplId}.`);
+    }
+
+    async function savePreviewTermsAndConditions(docId = '') {
+      const box = document.getElementById('previewTermsInput');
+      if (!box) return;
+      const termsText = box.value;
+      state.data.settings.customNote = termsText;
+      if (docId) {
+        const doc = (state.data.invoices || []).find(d => d.id === docId);
+        if (doc) doc.termsNote = termsText;
+        const po = (state.data.purchases || []).find(p => p.id === docId);
+        if (po) po.termsNote = termsText;
+        await persistKey('invoices', state.data.invoices);
+        await persistKey('purchases', state.data.purchases);
+      }
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase('preview-terms-save');
+      showToast('Terms & Conditions updated for PDF templates.');
+    }
+
+    function syncPreviewTermsLive() {
+      const box = document.getElementById('previewTermsInput');
+      const display = document.getElementById('previewTermsDisplay');
+      if (!box || !display) return;
+      display.textContent = box.value || '—';
+    }
+
+    async function switchActiveRole(role) {
+      state.data.settings.currentRole = role === 'user' ? 'user' : 'admin';
+      await persistKey('settings', state.data.settings);
+      render();
+      showToast(`Active role switched to ${state.data.settings.currentRole.toUpperCase()}.`);
+    }
+
+    async function toggleUserPermission(key, checked) {
+      if (!canPerform('settings')) return showToast('Only Admin can change User role permissions.', 'error');
+      state.data.settings.userPermissions = {
+        ...(state.data.settings.userPermissions || {}),
+        [key]: Boolean(checked),
+      };
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase('role-permissions');
+      showToast('User role permissions updated.');
+    }
+
+    function openRoleUserModal(editId = null) {
+      if (!canPerform('settings')) return showToast('Only Admin can manage users.', 'error');
+      const users = state.data.settings.users || [];
+      const existing = editId ? users.find(u => u.id === editId) : null;
+      window._editingUserId = existing ? existing.id : null;
+      openModal(existing ? 'Edit User Account' : 'Add User Account', `
+        <form onsubmit="saveRoleUser(event)" class="space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Full Name *</label><input id="ruName" required value="${escapeHtml(existing?.name || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs font-medium mb-1">Email (Login ID) *</label><input id="ruEmail" type="email" required value="${escapeHtml(existing?.email || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Login Password *</label><input id="ruPassword" type="password" required value="${escapeHtml(existing?.password || '')}" placeholder="Set login password" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            <div><label class="block text-xs font-medium mb-1">Role</label><select id="ruRole" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">
+              <option value="admin" ${existing?.role === 'admin' ? 'selected' : ''}>Admin</option>
+              <option value="user" ${existing?.role === 'user' ? 'selected' : ''}>User</option>
+            </select></div>
+          </div>
+          <label class="flex items-center gap-2 text-sm font-medium pt-1"><input id="ruActive" type="checkbox" ${existing ? (existing.active !== false ? 'checked' : '') : 'checked'} /> Active Account</label>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">${existing ? 'Update User' : 'Save User'}</button></div>
+        </form>
+      `);
+    }
+
+    async function saveRoleUser(e) {
+      e.preventDefault();
+      if (!canPerform('settings')) return showToast('Only Admin can manage users.', 'error');
+      const editId = window._editingUserId;
+      const users = state.data.settings.users || [];
+      const existing = editId ? users.find(u => u.id === editId) : null;
+      const record = {
+        id: existing ? existing.id : uid('usr'),
+        name: document.getElementById('ruName').value.trim(),
+        email: document.getElementById('ruEmail').value.trim(),
+        password: document.getElementById('ruPassword').value,
+        role: document.getElementById('ruRole').value === 'admin' ? 'admin' : 'user',
+        active: document.getElementById('ruActive').checked,
+      };
+      state.data.settings.users = existing
+        ? users.map(u => u.id === existing.id ? record : u)
+        : [...users, record];
+      window._editingUserId = null;
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase(existing ? 'update-user' : 'save-user');
+      closeModal();
+      render();
+      showToast(`User "${record.name}" ${existing ? 'updated' : 'added'}.`);
+    }
+
+    function openTestLoginModal() {
+      openModal('User Login Credentials Check', `
+        <form onsubmit="verifyUserLogin(event)" class="space-y-3">
+          <div><label class="block text-xs font-medium mb-1">Email (Login ID) *</label><input id="lgEmail" type="email" required placeholder="admin@maxinterconnect.com" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          <div><label class="block text-xs font-medium mb-1">Password *</label><input id="lgPass" type="password" required placeholder="Enter password" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Sign In</button></div>
+        </form>
+      `);
+    }
+
+    async function verifyUserLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('lgEmail').value.trim().toLowerCase();
+      const pass = document.getElementById('lgPass').value;
+      const user = (state.data.settings.users || []).find(u => (u.email || '').toLowerCase() === email && u.password === pass);
+      if (!user) return showToast('Invalid email or password.', 'error');
+      if (user.active === false) return showToast('This user account is disabled.', 'error');
+      state.data.settings.currentRole = user.role === 'admin' ? 'admin' : 'user';
+      await persistKey('settings', state.data.settings);
+      closeModal();
+      render();
+      showToast(`Signed in as ${user.name} (${user.role.toUpperCase()}).`);
+    }
+
+    async function deleteRoleUser(id) {
+      if (!canPerform('settings')) return showToast('Only Admin can remove users.', 'error');
+      const users = state.data.settings.users || [];
+      if (users.length <= 1) return showToast('At least one user account is required.', 'error');
+      state.data.settings.users = users.filter(u => u.id !== id);
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase('delete-user');
+      render();
+      showToast('User removed.');
+    }
+
+    function renderStandardGstInvoiceHtml({
+      docType = 'tax', docNumber = 'MAX-INV-2503-001', date = '', expirationDate = '',
+      customerRfq = '', customerPo = '', quoteRef = '', piNo = '', paymentTerms = '',
+      customer = null, billTo = '', shipTo = '', items = [], totals = null, tpl = '', compact = false,
+      termsNote = '', docId = '', showTermsEditor = false,
+    }) {
+      const s = state.data.settings || {};
+      const cf = s.customFields || {};
+      const bank = s.bank || {};
+      const activeTpl = TEMPLATES.some(t => t.id === (tpl || s.invoiceTemplate)) ? (tpl || s.invoiceTemplate) : 'classic';
+      const docTitle = docType === 'quotation' ? 'QUOTATION' : docType === 'proforma' ? 'PROFORMA INVOICE' : docType === 'po' ? 'PURCHASE ORDER' : 'TAX INVOICE';
+      const sellerState = s.stateCode || '29';
+      const buyerState = customer?.stateCode || sellerState;
+      const isInter = totals ? totals.isInter : sellerState !== buyerState;
+
+      const normalizedItems = (items || []).map((it, idx) => {
+        const qty = Number(it.qty || 0);
+        const rate = Number(it.rate || 0);
+        const discount = Number(it.discount || 0);
+        const gstRate = Number(it.gstRate ?? 18);
+        const gross = qty * rate;
+        const taxable = Math.max(0, gross - (gross * discount) / 100);
+        return {
+          sl: idx + 1, partNumber: it.partNumber || '', customerPartNo: it.customerPartNo || '',
+          description: it.description || '', leadTime: it.leadTime || '', um: it.um || 'nos',
+          hsn: it.hsn || '85447090', qty, rate, discount, gstRate, taxable,
+        };
+      });
+
+      const taxableTotal = totals ? totals.taxable : normalizedItems.reduce((sum, it) => sum + it.taxable, 0);
+      const totalTax = normalizedItems.reduce((sum, it) => sum + (it.taxable * it.gstRate) / 100, 0);
+      const cgstTotal = totals ? totals.cgst : (isInter ? 0 : totalTax / 2);
+      const sgstTotal = totals ? totals.sgst : (isInter ? 0 : totalTax / 2);
+      const igstTotal = totals ? totals.igst : (isInter ? totalTax : 0);
+      const grandTotal = totals ? totals.total : taxableTotal + cgstTotal + sgstTotal + igstTotal;
+
+      const tplStyles = {
+        classic: { header: 'border-b-2 border-slate-900 bg-white text-slate-900', badge: 'bg-slate-900 text-white', th: 'bg-slate-100 text-slate-800', metaBox: 'bg-slate-50 border-slate-300' },
+        modern: { header: 'border-b-2 border-indigo-600 bg-indigo-50/60 text-slate-900', badge: 'bg-indigo-600 text-white', th: 'bg-indigo-50 text-indigo-950', metaBox: 'bg-white border-indigo-200' },
+        compact: { header: 'border-b border-slate-400 bg-white text-slate-900', badge: 'bg-slate-800 text-white', th: 'bg-slate-100 text-slate-900', metaBox: 'bg-slate-50 border-slate-300' },
+        executive: { header: 'bg-slate-900 text-white border-b-4 border-indigo-500 p-3.5 rounded-lg', badge: 'bg-indigo-500 text-white', th: 'bg-slate-800 text-white', metaBox: 'bg-slate-50 border-slate-300' },
+        minimal: { header: 'border-b border-slate-300 bg-white text-slate-900', badge: 'bg-slate-700 text-white', th: 'bg-slate-50 text-slate-700', metaBox: 'bg-white border-slate-200' },
+      }[activeTpl];
+
+      const logoBlock = s.logoData
+        ? `<img src="${s.logoData}" alt="Logo" class="${compact ? 'h-10 w-10' : 'h-14 w-14'} object-contain bg-white p-1 rounded border border-slate-200 shrink-0" />`
+        : `<div class="${compact ? 'h-10 w-10 text-xs' : 'h-14 w-14 text-base'} rounded-lg bg-brand-600 text-white font-extrabold flex items-center justify-center shrink-0">${escapeHtml((s.companyName || 'MI').slice(0, 2).toUpperCase())}</div>`;
+
+      const billAddress = billTo || customer?.billingAddress || '';
+      const shipAddress = shipTo || customer?.shippingAddress || billAddress;
+      const formattedDate = fmtDateDMY(date);
+      const formattedExp = fmtDateDMY(expirationDate || '2026-12-31');
+      const resolvedPo = customerPo || customerRfq || '—';
+      const resolvedQuoteRef = quoteRef || '—';
+      const resolvedPi = piNo || '—';
+      const resolvedTermsNote = (termsNote !== undefined && termsNote !== '') ? termsNote : (s.customNote || '');
+      const showHsn = cf.showHsn !== false;
+      const showDiscount = cf.showDiscount !== false;
+
+      return `
+        <div class="${compact ? 'p-3.5 text-[11px] space-y-2.5' : 'p-5 text-xs space-y-3.5'} bg-white text-slate-900 rounded-xl border border-slate-300">
+          <div class="flex flex-wrap items-start justify-between gap-3 pb-3 ${tplStyles.header}">
+            <div class="flex items-start gap-3 min-w-0 flex-1">
+              ${logoBlock}
+              <div class="min-w-0 space-y-1">
+                <div class="font-extrabold tracking-tight uppercase ${compact ? 'text-sm' : 'text-base'}">${escapeHtml(s.companyName || 'MAX INTERCONNECT')}</div>
+                <div class="text-[10px] opacity-90 whitespace-pre-line"><strong>Address:</strong> ${escapeHtml(s.address || '—')}</div>
+                <div class="text-[10px] flex flex-wrap gap-x-3 gap-y-0.5 opacity-95">
+                  <span><strong>GSTIN:</strong> ${escapeHtml(s.gstin || '—')}</span>
+                  <span><strong>Phone:</strong> ${escapeHtml(s.phone || '—')}</span>
+                  <span><strong>Email:</strong> ${escapeHtml(s.email || '—')}</span>
+                </div>
+              </div>
+            </div>
+            <div class="text-right shrink-0 w-full sm:w-64 space-y-1.5">
+              <div class="inline-block px-2.5 py-0.5 rounded font-extrabold uppercase ${tplStyles.badge} text-xs">${escapeHtml(docTitle)}</div>
+              <div class="border rounded px-2.5 py-1.5 text-left text-[10px] text-slate-900 space-y-0.5 ${tplStyles.metaBox}">
+                <div class="flex justify-between gap-2"><span class="text-slate-500">Doc / Inv No:</span><strong class="font-mono">${escapeHtml(docNumber)}</strong></div>
+                <div class="flex justify-between gap-2"><span class="text-slate-500">Date:</span><strong>${escapeHtml(formattedDate || '—')}</strong></div>
+                <div class="flex justify-between gap-2"><span class="text-slate-500">Customer PO No.:</span><strong class="font-mono">${escapeHtml(resolvedPo)}</strong></div>
+                ${docType === 'proforma'
+                  ? `<div class="flex justify-between gap-2"><span class="text-slate-500">Quote Ref No.:</span><strong class="font-mono">${escapeHtml(resolvedQuoteRef)}</strong></div>`
+                  : `<div class="flex justify-between gap-2"><span class="text-slate-500">PI Ref No.:</span><strong class="font-mono">${escapeHtml(resolvedPi)}</strong></div>`}
+                <div class="flex justify-between gap-2"><span class="text-slate-500">Payment Terms:</span><strong>${escapeHtml(paymentTerms || '—')}</strong></div>
+                ${docType === 'quotation' ? `<div class="flex justify-between gap-2"><span class="text-slate-500">Valid Till:</span><strong>${escapeHtml(formattedExp)}</strong></div>` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 border border-slate-300 divide-y sm:divide-y-0 sm:divide-x divide-slate-300">
+            <div class="p-2.5 space-y-0.5">
+              <div class="text-[10px] font-bold uppercase text-slate-500">${docType === 'po' ? 'Vendor' : 'Bill To'}</div>
+              <div class="font-bold">${escapeHtml(customer?.name || '—')}</div>
+              <div class="whitespace-pre-line text-slate-700">${escapeHtml(billAddress || '—')}</div>
+              <div class="text-[10px] text-slate-600">GSTIN: <strong>${escapeHtml(customer?.gstin || 'Unregistered')}</strong> | State: <strong>${escapeHtml(buyerState)}</strong></div>
+              <div class="text-[10px] text-slate-600 flex flex-wrap gap-x-3">
+                <span>Phone: <strong>${escapeHtml(customer?.phone || '—')}</strong></span>
+                <span>Email: <strong>${escapeHtml(customer?.email || '—')}</strong></span>
+              </div>
+            </div>
+            <div class="p-2.5 space-y-0.5">
+              <div class="text-[10px] font-bold uppercase text-slate-500">${docType === 'po' ? 'Deliver To' : 'SHIP TO'}</div>
+              <div class="font-bold">${escapeHtml(customer?.name || '—')}</div>
+              <div class="whitespace-pre-line text-slate-700">${escapeHtml(shipAddress || '—')}</div>
+              <div class="text-[10px] text-slate-600">GSTIN: <strong>${escapeHtml(customer?.gstin || 'Unregistered')}</strong> | Supply: <strong>${isInter ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}</strong></div>
+              <div class="text-[10px] text-slate-600 flex flex-wrap gap-x-3">
+                <span>Phone: <strong>${escapeHtml(customer?.phone || '—')}</strong></span>
+                <span>Email: <strong>${escapeHtml(customer?.email || '—')}</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse border border-slate-300">
+              <thead>
+                <tr class="${tplStyles.th} text-left">
+                  <th class="p-1.5 border border-slate-300 w-8 text-center">#</th>
+                  <th class="p-1.5 border border-slate-300">Part # / Customer PN / Description</th>
+                  ${showHsn ? '<th class="p-1.5 border border-slate-300">HSN</th>' : ''}
+                  <th class="p-1.5 border border-slate-300 text-right">Qty</th>
+                  <th class="p-1.5 border border-slate-300 text-right">Rate</th>
+                  ${showDiscount ? '<th class="p-1.5 border border-slate-300 text-right">Disc%</th>' : ''}
+                  <th class="p-1.5 border border-slate-300 text-right">GST%</th>
+                  <th class="p-1.5 border border-slate-300 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${normalizedItems.map(it => {
+                  const lineTotal = it.taxable + (it.taxable * it.gstRate) / 100;
+                  return `<tr>
+                    <td class="p-1.5 border border-slate-300 text-center">${it.sl}</td>
+                    <td class="p-1.5 border border-slate-300">
+                      <span class="font-mono font-semibold">${escapeHtml(it.partNumber || '—')}</span>
+                      ${it.customerPartNo ? ` <span class="text-[10px] text-indigo-700">[Cust PN: ${escapeHtml(it.customerPartNo)}]</span>` : ''}
+                      <div>${escapeHtml(it.description || 'Item')}</div>
+                      ${it.leadTime ? `<div class="text-[10px] text-slate-500">Lead Time: ${escapeHtml(it.leadTime)}</div>` : ''}
+                    </td>
+                    ${showHsn ? `<td class="p-1.5 border border-slate-300 font-mono">${escapeHtml(it.hsn)}</td>` : ''}
+                    <td class="p-1.5 border border-slate-300 text-right">${it.qty} ${escapeHtml(it.um)}</td>
+                    <td class="p-1.5 border border-slate-300 text-right">${fmtINR(it.rate)}</td>
+                    ${showDiscount ? `<td class="p-1.5 border border-slate-300 text-right">${it.discount}%</td>` : ''}
+                    <td class="p-1.5 border border-slate-300 text-right">${it.gstRate}%</td>
+                    <td class="p-1.5 border border-slate-300 text-right font-semibold">${fmtINR(lineTotal)}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1 items-start">
+            <div class="sm:col-span-7 space-y-2">
+              ${cf.showBank !== false && bank.bankName ? `<div class="p-2.5 rounded border border-slate-300 bg-slate-50 text-[10px]"><strong>Bank:</strong> ${escapeHtml(bank.bankName)} | A/C: <span class="font-mono">${escapeHtml(bank.accountNo || '')}</span> | IFSC: <span class="font-mono">${escapeHtml(bank.ifsc || '')}</span></div>` : ''}
+              <div class="p-2.5 rounded border border-slate-300 bg-slate-50/70 text-[10px] space-y-1">
+                <div class="font-bold uppercase tracking-wider text-slate-700">Terms &amp; Conditions</div>
+                <div id="previewTermsDisplay" class="whitespace-pre-line text-slate-700">${escapeHtml(resolvedTermsNote || '—')}</div>
+              </div>
+              ${showTermsEditor ? `
+                <div class="no-print p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <label for="previewTermsInput" class="text-[11px] font-bold text-slate-800">Custom Terms &amp; Conditions Text Box (All PDF Templates)</label>
+                    <button type="button" onclick="savePreviewTermsAndConditions('${escapeHtml(docId)}')" class="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold">Save Terms</button>
+                  </div>
+                  <textarea id="previewTermsInput" rows="4" oninput="syncPreviewTermsLive()" placeholder="Enter custom Terms & Conditions for PDF export..." class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">${escapeHtml(resolvedTermsNote)}</textarea>
+                </div>
+              ` : ''}
+            </div>
+            <div class="sm:col-span-5 border border-slate-300 rounded overflow-hidden">
+              <div class="flex justify-between px-3 py-1.5 border-b border-slate-200"><span>Taxable</span><span>${fmtINR(taxableTotal)}</span></div>
+              ${isInter
+                ? `<div class="flex justify-between px-3 py-1.5 border-b border-slate-200"><span>IGST</span><span>${fmtINR(igstTotal)}</span></div>`
+                : `<div class="flex justify-between px-3 py-1.5 border-b border-slate-200"><span>CGST</span><span>${fmtINR(cgstTotal)}</span></div><div class="flex justify-between px-3 py-1.5 border-b border-slate-200"><span>SGST</span><span>${fmtINR(sgstTotal)}</span></div>`}
+              <div class="flex justify-between px-3 py-2 bg-slate-100 font-bold"><span>Grand Total</span><span>${fmtINR(grandTotal)}</span></div>
+            </div>
+          </div>
+          ${cf.showSignatory !== false ? `<div class="flex justify-end pt-3"><div class="text-right text-[10px] text-slate-600 border-t border-slate-300 pt-1.5 w-48">For <strong>${escapeHtml(s.companyName || 'MAX INTERCONNECT')}</strong><br />Authorised Signatory</div></div>` : ''}
+        </div>
+      `;
+    }
+
+    function render() {
+      state.data = mergeSnapshot(state.data);
+      const s = state.data.settings || {};
+      const verEl = document.getElementById('appVersionBadge');
+      if (verEl) verEl.textContent = APP_VERSION;
+      const titleEl = document.getElementById('pageTitle');
+      if (titleEl) titleEl.textContent = `${NAV_ITEMS.find(n => n.id === state.route)?.label || 'Dashboard'} (${APP_VERSION})`;
+      const brandEl = document.getElementById('brandName');
+      if (brandEl) brandEl.textContent = s.companyName || 'MAX INTERCONNECT';
+      const badge = document.getElementById('brandBadge');
+      if (badge) {
+        badge.innerHTML = s.logoData
+          ? `<img src="${s.logoData}" alt="Logo" class="w-full h-full object-contain bg-white" />`
+          : (s.companyName || 'MI').slice(0, 2).toUpperCase();
+      }
+
+      const navList = document.getElementById('navList');
+      if (navList) {
+        navList.innerHTML = NAV_ITEMS.map(item => {
+          const active = state.route === item.id;
+          return `<button onclick="navigate('${item.id}')" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${active ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}"><span>${item.icon}</span><span class="truncate">${item.label}</span></button>`;
+        }).join('');
+      }
+
+      const main = document.getElementById('mainContent');
+      if (!main) return;
+      switch (state.route) {
+        case 'dashboard': renderDashboard(main); break;
+        case 'sales': renderSales(main); break;
+        case 'customers': renderCustomers(main); break;
+        case 'products': renderProducts(main); break;
+        case 'purchases': renderPurchases(main); break;
+        case 'expenses': renderExpenses(main); break;
+        case 'crm': renderCRM(main); break;
+        case 'accounting': renderAccounting(main); break;
+        case 'gst': renderGST(main); break;
+        case 'reports': renderReports(main); break;
+        case 'settings': renderSettings(main); break;
+        default: renderDashboard(main);
+      }
+    }
+
+    function renderDashboard(el) {
+      const docs = state.data.invoices || [];
+      const taxDocs = docs.filter(d => (d.docType || 'tax') === 'tax' && (d.status || 'Draft') !== 'Draft');
+      const revenue = taxDocs.reduce((sum, d) => sum + calcDocTotals(d, state.data.customers.find(x => x.id === d.customerId)).total, 0);
+      const poTotal = (state.data.purchases || []).filter(p => p.status !== 'Draft').reduce((s, p) => s + calcPoTotals(p).total, 0);
+      const expTotal = (state.data.expenses || []).reduce((s, x) => s + Number(x.amount || 0), 0);
+
+      el.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Tax Invoice Revenue</div><div class="text-2xl font-bold mt-1">${fmtINR(revenue)}</div></div>
+          <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Purchase Orders</div><div class="text-2xl font-bold mt-1">${fmtINR(poTotal)}</div></div>
+          <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Expenses</div><div class="text-2xl font-bold mt-1">${fmtINR(expTotal)}</div></div>
+          <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Customers / SKUs</div><div class="text-2xl font-bold mt-1">${state.data.customers.length} / ${state.data.products.length}</div></div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800">
+          <h3 class="font-bold text-sm mb-3">Revenue vs POs &amp; Expenses</h3>
+          <canvas id="revChart" height="90"></canvas>
+        </div>
+      `;
+      const ctx = document.getElementById('revChart');
+      if (ctx && window.Chart) {
+        if (state.revenueChart) state.revenueChart.destroy();
+        state.revenueChart = new Chart(ctx, {
+          type: 'bar',
+          data: { labels: ['Sales (Saved Tax)', 'Purchase Orders', 'Expenses'], datasets: [{ data: [revenue, poTotal, expTotal], backgroundColor: ['#4f46e5', '#0ea5e9', '#f59e0b'], borderRadius: 8 }] },
+          options: { responsive: true, plugins: { legend: { display: false } } },
+        });
+      }
+    }
+
+    function renderSales(el) {
+      const tabs = [{ id: 'quotation', label: 'Quotation' }, { id: 'proforma', label: 'Proforma' }, { id: 'tax', label: 'Invoice' }];
+      const docs = (state.data.invoices || []).filter(d => (d.docType || 'tax') === state.salesTab && (!state.search || d.docNumber.toLowerCase().includes(state.search) || (state.data.customers.find(c => c.id === d.customerId)?.name || '').toLowerCase().includes(state.search)));
+
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex gap-2 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+            ${tabs.map(t => `<button onclick="state.salesTab='${t.id}'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.salesTab === t.id ? 'bg-brand-600 text-white' : ''}">${t.label}</button>`).join('')}
+          </div>
+          <button onclick="openDocModal('${state.salesTab}')" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ ${state.salesTab === 'tax' ? 'New Invoice' : `Create ${state.salesTab.toUpperCase()}`}</button>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+              <tr><th class="p-3">Number</th><th class="p-3">Customer</th><th class="p-3">Date</th><th class="p-3">Terms</th><th class="p-3">Status</th><th class="p-3 text-right">Total</th><th class="p-3 text-right">Actions</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+              ${docs.length ? docs.map(d => {
+                const c = state.data.customers.find(x => x.id === d.customerId);
+                const tot = calcDocTotals(d, c);
+                return `<tr>
+                  <td class="p-3 font-mono font-semibold">${escapeHtml(d.docNumber)}</td>
+                  <td class="p-3">${escapeHtml(c?.name || '—')}</td>
+                  <td class="p-3">${escapeHtml(fmtDateDMY(d.date || ''))}</td>
+                  <td class="p-3 text-xs">${escapeHtml(d.paymentTerms || '—')}</td>
+                  <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800">${escapeHtml(d.status || 'Draft')}</span></td>
+                  <td class="p-3 text-right font-semibold">${fmtINR(tot.total)}</td>
+                  <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                    <button onclick="openDocPreview('${d.id}')" class="px-2.5 py-1 rounded-lg border text-xs">Preview</button>
+                    <button onclick="openDocModal('${d.docType || 'tax'}', '${d.id}')" class="px-2.5 py-1 rounded-lg border border-brand-200 text-brand-700 text-xs font-semibold">Edit</button>
+                    ${(d.docType || 'tax') === 'tax' && (d.status || 'Draft') === 'Draft' ? `<button onclick="markInvoiceSaved('${d.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold">Mark as Saved</button>` : ''}
+                    ${d.docType === 'proforma' ? `<button onclick="convertDocToTax('${d.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Create GST Invoice</button>` : ''}
+                    <button onclick="deleteDoc('${d.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button>
+                  </td>
+                </tr>`;
+              }).join('') : `<tr><td colspan="7" class="p-6 text-center text-slate-400">No ${state.salesTab} records yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function openDocModal(docType = 'quotation', editId = null) {
+      const existing = editId ? (state.data.invoices || []).find(d => d.id === editId) : null;
+      const activeType = existing?.docType || docType;
+      window._activeDocType = activeType;
+      window._editingDocId = existing ? existing.id : null;
+      const s = state.data.settings;
+      const prefix = activeType === 'quotation' ? s.quotationPrefix : activeType === 'proforma' ? s.proformaPrefix : s.invoicePrefix;
+
+      openModal(`${existing ? 'Edit' : 'Create'} ${activeType.toUpperCase()}`, `
+        <form onsubmit="saveDoc(event, '${activeType}')" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Document #</label><input id="docNum" required value="${escapeHtml(existing?.docNumber || `${prefix}${s.nextInvoiceNum || 1001}`)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            <div>
+              <div class="flex items-center justify-between mb-1"><label class="text-xs font-medium">Customer *</label><button type="button" onclick="openQuickCustomerModal('${activeType}')" class="text-xs font-semibold text-brand-600">+ New</button></div>
+              <select id="invCust" required onchange="refreshInvoicePricesForCustomer(); syncDocAddressesFromCustomer();" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">
+                <option value="">Select customer...</option>
+                ${state.data.customers.map(c => `<option value="${c.id}" ${c.id === existing?.customerId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div><label class="block text-xs font-medium mb-1">Date *</label><input id="docDate" type="date" required value="${escapeHtml(existing?.date || todayISO())}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Bill To</label><textarea id="docBillTo" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border bg-white dark:bg-slate-900">${escapeHtml(existing?.billTo || '')}</textarea></div>
+            <div><label class="block text-xs font-medium mb-1">Ship To</label><textarea id="docShipTo" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border bg-white dark:bg-slate-900">${escapeHtml(existing?.shipTo || '')}</textarea></div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            ${activeType === 'proforma' ? `
+              <div><label class="block text-xs font-medium mb-1">Customer PO *</label><input id="docPo" required value="${escapeHtml(existing?.customerPo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+              <div><label class="block text-xs font-medium mb-1">Quote Ref No.</label><input id="docQuoteRef" value="${escapeHtml(existing?.quoteRef || '')}" placeholder="e.g. QTN-2026-1001" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            ` : activeType === 'tax' ? `
+              <div><label class="block text-xs font-medium mb-1">Customer PO *</label><input id="docPo" required value="${escapeHtml(existing?.customerPo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+              <div><label class="block text-xs font-medium mb-1">PI No *</label><input id="docPiNo" required value="${escapeHtml(existing?.piNo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            ` : `
+              <div><label class="block text-xs font-medium mb-1">Expiration Date</label><input id="docExp" type="date" value="${escapeHtml(existing?.expirationDate || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+              <div><label class="block text-xs font-medium mb-1">Customer RFQ #</label><input id="docRfq" value="${escapeHtml(existing?.customerRfq || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            `}
+            <div>
+              <div class="flex items-center justify-between mb-1"><label class="text-xs font-medium">Payment Terms *</label><button type="button" onclick="openAddPaymentTermModal('docTerms')" class="text-xs font-semibold text-brand-600">+ New</button></div>
+              <select id="docTerms" required class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${renderPaymentTermsOptions(existing?.paymentTerms || '')}</select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <label class="text-xs font-semibold uppercase text-slate-500">Line Items (Part #, Customer PN, Description)</label>
+              <div class="space-x-2">
+                <button type="button" onclick="openQuickProductModal('${activeType}')" class="text-xs font-semibold text-brand-600">+ New Product</button>
+                <button type="button" onclick="addDocRow('${activeType}')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">+ Add Row</button>
+              </div>
+            </div>
+            <div id="invItems" class="space-y-2"></div>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">${existing ? 'Update' : 'Save'} ${activeType.toUpperCase()}</button>
+          </div>
+        </form>
+      `);
+
+      const rows = Array.isArray(existing?.items) && existing.items.length ? existing.items : [null];
+      rows.forEach(r => addDocRow(activeType, r));
+    }
+
+    function syncDocAddressesFromCustomer() {
+      const cust = (state.data.customers || []).find(c => c.id === document.getElementById('invCust')?.value);
+      if (!cust) return;
+      document.getElementById('docBillTo').value = cust.billingAddress || '';
+      document.getElementById('docShipTo').value = cust.shippingAddress || cust.billingAddress || '';
+      const termsEl = document.getElementById('docTerms');
+      if (termsEl && cust.paymentTerms) {
+        termsEl.innerHTML = renderPaymentTermsOptions(cust.paymentTerms);
+        termsEl.value = cust.paymentTerms;
+      }
+    }
+
+    function addDocRow(docType = 'quotation', preset = null) {
+      const wrap = document.getElementById('invItems');
+      if (!wrap) return;
+      const products = state.data.products || [];
+      const row = document.createElement('div');
+      row.className = 'inv-row grid grid-cols-1 md:grid-cols-12 gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40';
+      row.innerHTML = `
+        <select class="inv-prod md:col-span-3 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" onchange="syncInvoiceRowFromProduct(this)">
+          <option value="">Select product...</option>
+          ${products.map(p => `<option value="${p.id}">${escapeHtml(p.sku)} — ${escapeHtml(p.name)}</option>`).join('')}
+        </select>
+        <input class="inv-part md:col-span-2 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" placeholder="Part #" />
+        <input class="inv-custpn md:col-span-2 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" placeholder="Customer PN" />
+        <input class="inv-desc md:col-span-2 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" placeholder="Description" />
+        <input class="inv-qty md:col-span-1 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" type="number" step="0.01" placeholder="Qty" />
+        <input class="inv-rate md:col-span-1 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" type="number" step="0.01" placeholder="Rate" />
+        <button type="button" onclick="this.parentElement.remove()" class="md:col-span-1 text-xs text-rose-600 font-semibold">✕</button>
+      `;
+      wrap.appendChild(row);
+      if (preset) {
+        const sel = row.querySelector('.inv-prod');
+        if (preset.productId && Array.from(sel.options).some(o => o.value === preset.productId)) sel.value = preset.productId;
+        row.querySelector('.inv-part').value = preset.partNumber || '';
+        row.querySelector('.inv-custpn').value = preset.customerPartNo || '';
+        row.querySelector('.inv-desc').value = preset.description || '';
+        row.querySelector('.inv-qty').value = preset.qty ?? '';
+        row.querySelector('.inv-rate').value = preset.rate ?? '';
+        row.dataset.hsn = preset.hsn || '8544';
+        row.dataset.gst = preset.gstRate ?? 18;
+        row.dataset.um = preset.um || 'pcs';
+      }
+    }
+
+    function syncInvoiceRowFromProduct(selectEl) {
+      const row = selectEl?.closest('.inv-row');
+      if (!row) return;
+      const prod = (state.data.products || []).find(p => p.id === selectEl.value);
+      if (!prod) return;
+      const custId = document.getElementById('invCust')?.value || '';
+      const link = getLinkedPricing(custId, prod.id);
+      row.querySelector('.inv-part').value = prod.sku || '';
+      row.querySelector('.inv-custpn').value = link?.customerPartNo || '';
+      row.querySelector('.inv-desc').value = prod.name || '';
+      row.querySelector('.inv-rate').value = link?.customRate ?? prod.rate ?? 0;
+      row.dataset.hsn = prod.hsn || '8544';
+      row.dataset.gst = prod.gstRate ?? 18;
+      row.dataset.um = prod.unit || 'pcs';
+    }
+    function refreshInvoicePricesForCustomer() {
+      document.querySelectorAll('.inv-row .inv-prod').forEach(sel => syncInvoiceRowFromProduct(sel));
+    }
+
+    async function saveDoc(e, docType) {
+      e.preventDefault();
+      const custId = document.getElementById('invCust').value;
+      const terms = document.getElementById('docTerms').value.trim();
+      if (!custId || !terms) return showToast('Customer and Payment Terms are mandatory.', 'error');
+      const items = Array.from(document.querySelectorAll('.inv-row')).map(row => {
+        const prodId = row.querySelector('.inv-prod').value;
+        const prod = (state.data.products || []).find(p => p.id === prodId);
+        return {
+          productId: prodId,
+          partNumber: row.querySelector('.inv-part').value.trim() || prod?.sku || '',
+          customerPartNo: row.querySelector('.inv-custpn').value.trim(),
+          description: row.querySelector('.inv-desc').value.trim() || prod?.name || '',
+          um: row.dataset.um || prod?.unit || 'pcs',
+          hsn: row.dataset.hsn || prod?.hsn || '8544',
+          qty: Number(row.querySelector('.inv-qty').value || 1),
+          rate: Number(row.querySelector('.inv-rate').value || 0),
+          discount: 0,
+          gstRate: Number(row.dataset.gst ?? prod?.gstRate ?? 18),
+        };
+      });
+      const existing = window._editingDocId ? (state.data.invoices || []).find(d => d.id === window._editingDocId) : null;
+      const doc = {
+        id: existing ? existing.id : uid('doc'),
+        docType,
+        docNumber: document.getElementById('docNum').value.trim(),
+        customerId: custId,
+        billTo: document.getElementById('docBillTo')?.value.trim() || '',
+        shipTo: document.getElementById('docShipTo')?.value.trim() || '',
+        date: document.getElementById('docDate').value || todayISO(),
+        expirationDate: document.getElementById('docExp')?.value || '',
+        customerRfq: document.getElementById('docRfq')?.value.trim() || '',
+        customerPo: document.getElementById('docPo')?.value.trim() || existing?.customerPo || '',
+        quoteRef: document.getElementById('docQuoteRef')?.value.trim() || existing?.quoteRef || '',
+        piNo: document.getElementById('docPiNo')?.value.trim() || existing?.piNo || '',
+        paymentTerms: terms,
+        status: existing ? existing.status : (docType === 'tax' ? 'Draft' : 'Sent'),
+        paidAmount: existing ? Number(existing.paidAmount || 0) : 0,
+        items,
+      };
+      if (existing) {
+        state.data.invoices = state.data.invoices.map(d => d.id === existing.id ? doc : d);
+      } else {
+        state.data.invoices.push(doc);
+        state.data.settings.nextInvoiceNum = Number(state.data.settings.nextInvoiceNum || 1001) + 1;
+        await persistKey('settings', state.data.settings);
+      }
+      window._editingDocId = null;
+      await persistKey('invoices', state.data.invoices);
+      await syncSnapshotToDatabase(existing ? 'update-doc' : 'save-doc');
+      closeModal();
+      state.salesTab = docType;
+      render();
+      showToast(`${doc.docNumber} saved.`);
+    }
+
+    async function convertDocToTax(id) {
+      const src = (state.data.invoices || []).find(d => d.id === id);
+      if (!src) return;
+      const copy = {
+        ...src,
+        id: uid('doc'),
+        docType: 'tax',
+        docNumber: `${state.data.settings.invoicePrefix}${state.data.settings.nextInvoiceNum || 1001}`,
+        piNo: src.piNo || src.docNumber,
+        date: todayISO(),
+        status: 'Draft',
+        paidAmount: 0,
+      };
+      state.data.invoices.push(copy);
+      state.data.settings.nextInvoiceNum = Number(state.data.settings.nextInvoiceNum || 1001) + 1;
+      await persistKey('invoices', state.data.invoices);
+      await persistKey('settings', state.data.settings);
+      await syncSnapshotToDatabase('proforma-to-gst-invoice');
+      closeModal();
+      state.salesTab = 'tax';
+      render();
+      showToast(`Created Draft GST Invoice ${copy.docNumber}`);
+    }
+
+    async function markInvoiceSaved(id) {
+      const doc = (state.data.invoices || []).find(d => d.id === id);
+      if (!doc) return;
+      doc.status = 'Saved';
+      await persistKey('invoices', state.data.invoices);
+      await syncSnapshotToDatabase('mark-invoice-saved');
+      render();
+      showToast(`${doc.docNumber} marked as Saved.`);
+    }
+
+    async function deleteDoc(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted for User role.', 'error');
+      state.data.invoices = (state.data.invoices || []).filter(d => d.id !== id);
+      await persistKey('invoices', state.data.invoices);
+      await syncSnapshotToDatabase('delete-doc');
+      render();
+      showToast('Document deleted.');
+    }
+
+    function openDocPreview(id) {
+      const doc = (state.data.invoices || []).find(d => d.id === id);
+      if (!doc) return;
+      const cust = state.data.customers.find(c => c.id === doc.customerId);
+      const tpl = state.data.settings?.invoiceTemplate || 'classic';
+      const html = renderStandardGstInvoiceHtml({
+        docType: doc.docType || 'tax', docNumber: doc.docNumber, date: doc.date, expirationDate: doc.expirationDate,
+        customerRfq: doc.customerRfq, customerPo: doc.customerPo, quoteRef: doc.quoteRef, piNo: doc.piNo, paymentTerms: doc.paymentTerms,
+        customer: cust, billTo: doc.billTo, shipTo: doc.shipTo, items: doc.items, totals: calcDocTotals(doc, cust),
+        tpl, termsNote: doc.termsNote || '', docId: doc.id, showTermsEditor: true,
+      });
+      openModal(`${doc.docNumber} Preview`, `<div id="printArea">${html}</div>`);
+    }
+
+    function renderCustomers(el) {
+      const list = state.data.customers || [];
+      el.innerHTML = `
+        <div class="flex justify-between gap-3"><button onclick="openQuickCustomerModal('quotation')" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Add Customer</button></div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500"><tr><th class="p-3">Customer</th><th class="p-3">GSTIN</th><th class="p-3">Payment Terms</th><th class="p-3">Phone</th><th class="p-3 text-right">Actions</th></tr></thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${list.map(c => `<tr>
+            <td class="p-3 font-semibold">${escapeHtml(c.name)}</td>
+            <td class="p-3 font-mono text-xs">${escapeHtml(c.gstin || '—')}</td>
+            <td class="p-3 text-xs">${escapeHtml(c.paymentTerms || '—')}</td>
+            <td class="p-3">${escapeHtml(c.phone || '—')}</td>
+            <td class="p-3 text-right space-x-1"><button onclick="openQuickCustomerModal('quotation','${c.id}')" class="px-2.5 py-1 rounded-lg border text-xs font-semibold">Edit</button><button onclick="deleteCustomer('${c.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button></td>
+          </tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No customers yet.</td></tr>'}</tbody></table>
+        </div>
+      `;
+    }
+    function openQuickCustomerModal(docType = 'quotation', editId = null) {
+      window._activeDocType = docType;
+      const existing = editId ? (state.data.customers || []).find(c => c.id === editId) : null;
+      window._editingCustomerId = existing ? existing.id : null;
+      openModal(existing ? 'Edit Customer' : 'Add Customer', `
+        <form onsubmit="saveQuickCustomer(event)" class="space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Company Name *</label><input id="qcName" required value="${escapeHtml(existing?.name || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs font-medium mb-1">GSTIN</label><input id="qcGstin" maxlength="15" value="${escapeHtml(existing?.gstin || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div><label class="block text-xs font-medium mb-1">State Code</label><input id="qcState" value="${escapeHtml(existing?.stateCode || state.data.settings.stateCode || '29')}" maxlength="2" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            <div><label class="block text-xs font-medium mb-1">Phone</label><input id="qcPhone" value="${escapeHtml(existing?.phone || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div>
+              <div class="flex items-center justify-between mb-1"><label class="text-xs font-medium">Payment Terms *</label><button type="button" onclick="openAddPaymentTermModal('qcTerms')" class="text-xs font-semibold text-brand-600">+ New</button></div>
+              <select id="qcTerms" required class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${renderPaymentTermsOptions(existing?.paymentTerms || '')}</select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium mb-1">Billing Address</label><textarea id="qcAddr" rows="2" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${escapeHtml(existing?.billingAddress || '')}</textarea></div>
+            <div><label class="block text-xs font-medium mb-1">Shipping Address</label><textarea id="qcShipAddr" rows="2" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${escapeHtml(existing?.shippingAddress || '')}</textarea></div>
+          </div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Save</button></div>
+        </form>
+      `);
+    }
+    async function saveQuickCustomer(e) {
+      e.preventDefault();
+      const terms = document.getElementById('qcTerms').value.trim();
+      if (!terms) return showToast('Payment Terms is mandatory.', 'error');
+      const existing = window._editingCustomerId ? (state.data.customers || []).find(c => c.id === window._editingCustomerId) : null;
+      const billingAddr = document.getElementById('qcAddr').value.trim();
+      const customer = {
+        id: existing ? existing.id : uid('cust'),
+        name: document.getElementById('qcName').value.trim(),
+        gstin: document.getElementById('qcGstin').value.trim().toUpperCase(),
+        stateCode: (document.getElementById('qcState').value.trim() || '29').padStart(2, '0'),
+        phone: document.getElementById('qcPhone').value.trim(),
+        paymentTerms: terms,
+        billingAddress: billingAddr,
+        shippingAddress: document.getElementById('qcShipAddr').value.trim() || billingAddr,
+      };
+      state.data.customers = existing ? state.data.customers.map(c => c.id === existing.id ? customer : c) : [...state.data.customers, customer];
+      window._editingCustomerId = null;
+      await persistKey('customers', state.data.customers);
+      await syncSnapshotToDatabase('save-customer');
+      closeModal();
+      render();
+      showToast('Customer saved.');
+    }
+    async function deleteCustomer(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
+      state.data.customers = state.data.customers.filter(c => c.id !== id);
+      await persistKey('customers', state.data.customers);
+      render();
+    }
+
+    function renderProducts(el) {
+      const products = state.data.products || [];
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex gap-2 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+            <button onclick="state.productTab='catalog'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.productTab === 'catalog' ? 'bg-brand-600 text-white' : ''}">Products Catalog</button>
+            <button onclick="state.productTab='inventory'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.productTab === 'inventory' ? 'bg-brand-600 text-white' : ''}">Stock Inventory</button>
+          </div>
+          <div class="space-x-2">
+            ${state.productTab === 'inventory' ? `<button onclick="openStockAdjustModal()" class="px-4 py-2.5 rounded-xl border border-brand-600 text-brand-600 text-sm font-semibold">+ Stock Adjustment</button>` : ''}
+            <button onclick="openQuickProductModal('quotation')" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Add Product</button>
+          </div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+            ${state.productTab === 'catalog'
+              ? '<tr><th class="p-3">SKU</th><th class="p-3">Description</th><th class="p-3">HSN</th><th class="p-3 text-right">Rate</th><th class="p-3 text-right">Actions</th></tr>'
+              : '<tr><th class="p-3">SKU</th><th class="p-3">Description</th><th class="p-3 text-right">On-Hand</th><th class="p-3 text-right">Reorder</th><th class="p-3 text-right">Stock Value</th></tr>'}
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${products.map(p => state.productTab === 'catalog'
+            ? `<tr><td class="p-3 font-mono text-xs font-semibold">${escapeHtml(p.sku)}</td><td class="p-3">${escapeHtml(p.name)}</td><td class="p-3 font-mono text-xs">${escapeHtml(p.hsn || '8544')}</td><td class="p-3 text-right">${fmtINR(p.rate)}</td><td class="p-3 text-right space-x-1"><button onclick="openQuickProductModal('quotation','${p.id}')" class="px-2.5 py-1 rounded-lg border text-xs font-semibold">Edit</button><button onclick="deleteProduct('${p.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button></td></tr>`
+            : `<tr><td class="p-3 font-mono text-xs font-semibold">${escapeHtml(p.sku)}</td><td class="p-3">${escapeHtml(p.name)}</td><td class="p-3 text-right font-semibold">${Number(p.stock || 0)} ${escapeHtml(p.unit || 'pcs')}</td><td class="p-3 text-right">${Number(p.reorderLevel || 0)}</td><td class="p-3 text-right">${fmtINR(Number(p.stock || 0) * Number(p.rate || 0))}</td></tr>`
+          ).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No products yet.</td></tr>'}</tbody></table>
+        </div>
+      `;
+    }
+    function openQuickProductModal(docType = 'quotation', editId = null) {
+      const existing = editId ? (state.data.products || []).find(p => p.id === editId) : null;
+      window._editingProductId = existing ? existing.id : null;
+      openModal(existing ? 'Edit Product' : 'Add Product', `
+        <form onsubmit="saveQuickProduct(event)" class="space-y-3">
+          <div class="grid grid-cols-3 gap-3">
+            <div><label class="block text-xs mb-1">SKU / Part # *</label><input id="qpSku" required value="${escapeHtml(existing?.sku || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            <div class="col-span-2"><label class="block text-xs mb-1">Description *</label><input id="qpName" required value="${escapeHtml(existing?.name || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="grid grid-cols-4 gap-3">
+            <div><label class="block text-xs mb-1">HSN</label><input id="qpHsn" value="${escapeHtml(existing?.hsn || '8544')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Unit</label><input id="qpUnit" value="${escapeHtml(existing?.unit || 'pcs')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Rate</label><input id="qpRate" type="number" step="0.01" value="${escapeHtml(existing?.rate ?? 0)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">GST %</label><input id="qpGst" type="number" step="0.01" value="${escapeHtml(existing?.gstRate ?? 18)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Save</button></div>
+        </form>
+      `);
+    }
+    async function saveQuickProduct(e) {
+      e.preventDefault();
+      const existing = window._editingProductId ? (state.data.products || []).find(p => p.id === window._editingProductId) : null;
+      const prod = {
+        id: existing ? existing.id : uid('prod'),
+        sku: document.getElementById('qpSku').value.trim(),
+        name: document.getElementById('qpName').value.trim(),
+        hsn: document.getElementById('qpHsn').value.trim() || '8544',
+        unit: document.getElementById('qpUnit').value.trim() || 'pcs',
+        rate: Number(document.getElementById('qpRate').value || 0),
+        gstRate: Number(document.getElementById('qpGst').value ?? 18),
+        stock: existing?.stock ?? 0,
+        reorderLevel: existing?.reorderLevel ?? 0,
+      };
+      state.data.products = existing ? state.data.products.map(p => p.id === existing.id ? prod : p) : [...state.data.products, prod];
+      window._editingProductId = null;
+      await persistKey('products', state.data.products);
+      await syncSnapshotToDatabase('save-product');
+      closeModal(); render(); showToast('Product saved.');
+    }
+    async function deleteProduct(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
+      state.data.products = state.data.products.filter(p => p.id !== id);
+      await persistKey('products', state.data.products);
+      render();
+    }
+    function openStockAdjustModal() {
+      openModal('Stock Adjustment', `
+        <form onsubmit="saveStockAdjust(event)" class="space-y-3">
+          <div class="grid grid-cols-3 gap-3">
+            <div><label class="block text-xs mb-1">Product</label><select id="saProd" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${(state.data.products || []).map(p => `<option value="${p.id}">${escapeHtml(p.sku)} — ${escapeHtml(p.name)}</option>`).join('')}</select></div>
+            <div><label class="block text-xs mb-1">Direction</label><select id="saDir" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900"><option value="IN">Stock IN (+)</option><option value="OUT">Stock OUT (-)</option></select></div>
+            <div><label class="block text-xs mb-1">Qty</label><input id="saQty" type="number" step="0.01" required class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Apply</button></div>
+        </form>
+      `);
+    }
+    async function saveStockAdjust(e) {
+      e.preventDefault();
+      const prod = (state.data.products || []).find(p => p.id === document.getElementById('saProd').value);
+      if (!prod) return;
+      const qty = Number(document.getElementById('saQty').value || 0);
+      const dir = document.getElementById('saDir').value;
+      prod.stock = dir === 'IN' ? Number(prod.stock || 0) + qty : Math.max(0, Number(prod.stock || 0) - qty);
+      await persistKey('products', state.data.products);
+      closeModal(); render(); showToast('Stock adjusted.');
+    }
+
+    function renderPurchases(el) {
+      const pos = state.data.purchases || [];
+      el.innerHTML = `
+        <div class="flex justify-between gap-3">
+          <div><h3 class="font-bold">Purchase Orders</h3><p class="text-xs text-slate-500">Draft, Saved, PDF View, Payment Status &amp; Internal Details</p></div>
+          <button onclick="openPoModal()" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Create New PO</button>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+            <tr><th class="p-3">PO #</th><th class="p-3">Vendor</th><th class="p-3">Date</th><th class="p-3">Status</th><th class="p-3">Payment</th><th class="p-3 text-right">Total</th><th class="p-3 text-right">Actions</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${pos.map(po => {
+            const tot = calcPoTotals(po);
+            return `<tr>
+              <td class="p-3 font-mono font-semibold">${escapeHtml(po.poNumber)}</td>
+              <td class="p-3">${escapeHtml(po.vendor)}</td>
+              <td class="p-3">${escapeHtml(fmtDateDMY(po.date || ''))}</td>
+              <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800">${escapeHtml(po.status || 'Draft')}</span></td>
+              <td class="p-3">
+                <select onchange="updatePoPaymentStatus('${po.id}', this.value)" class="px-2 py-1 rounded-lg border text-xs bg-white dark:bg-slate-900">
+                  ${['Unpaid', 'Partial', 'Paid'].map(st => `<option value="${st}" ${(po.paymentStatus || 'Unpaid') === st ? 'selected' : ''}>${st}</option>`).join('')}
+                </select>
+              </td>
+              <td class="p-3 text-right font-semibold">${fmtINR(tot.total)}</td>
+              <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                <button onclick="openPoPreview('${po.id}')" class="px-2 py-1 rounded-lg border text-xs">Preview</button>
+                <button onclick="openPoModal('${po.id}')" class="px-2 py-1 rounded-lg border border-brand-200 text-brand-700 text-xs font-semibold">Edit</button>
+                <button onclick="openPoPaymentModal('${po.id}')" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Apply Payment</button>
+                <button onclick="deletePo('${po.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button>
+              </td>
+            </tr>`;
+          }).join('') || '<tr><td colspan="7" class="p-6 text-center text-slate-400">No Purchase Orders yet.</td></tr>'}</tbody></table>
+        </div>
+      `;
+    }
+
+    function openPoModal(editId = null) {
+      const existing = editId ? (state.data.purchases || []).find(p => p.id === editId) : null;
+      window._editingPoId = existing ? existing.id : null;
+      const prefix = state.data.settings.poPrefix || 'PO-2026-';
+      openModal(existing ? 'Edit Purchase Order' : 'Create New PO', `
+        <form onsubmit="savePoForm(event)" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div><label class="block text-xs mb-1">PO # *</label><input id="poNum" required value="${escapeHtml(existing?.poNumber || `${prefix}${(state.data.purchases || []).length + 1001}`)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900 font-mono" /></div>
+            <div><label class="block text-xs mb-1">Vendor *</label><input id="poVendor" required value="${escapeHtml(existing?.vendor || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Date *</label><input id="poDate" type="date" required value="${escapeHtml(existing?.date || todayISO())}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div><label class="block text-xs mb-1">Customer PN Ref</label><input id="poCustPn" value="${escapeHtml(existing?.customerPartNo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div>
+              <div class="flex items-center justify-between mb-1"><label class="text-xs">Payment Terms *</label><button type="button" onclick="openAddPaymentTermModal('poTerms')" class="text-xs font-semibold text-brand-600">+ New</button></div>
+              <select id="poTerms" required class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${renderPaymentTermsOptions(existing?.paymentTerms || '')}</select>
+            </div>
+            <div><label class="block text-xs mb-1">Payment Status</label><select id="poPayStatus" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${['Unpaid', 'Partial', 'Paid'].map(st => `<option value="${st}" ${(existing?.paymentStatus || 'Unpaid') === st ? 'selected' : ''}>${st}</option>`).join('')}</select></div>
+          </div>
+          <div><label class="block text-xs mb-1">Internal Payment Details / Notes</label><textarea id="poPayNotes" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border bg-white dark:bg-slate-900">${escapeHtml(existing?.paymentDetails || '')}</textarea></div>
+          <div id="poItems" class="space-y-2"></div>
+          <button type="button" onclick="addPoRow()" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">+ Add Item Row</button>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="submit" data-status="Draft" class="px-4 py-2 text-sm rounded-lg border font-semibold">Save Draft</button>
+            <button type="submit" data-status="Saved" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Save PO</button>
+          </div>
+        </form>
+      `);
+      const items = Array.isArray(existing?.items) && existing.items.length ? existing.items : [null];
+      items.forEach(it => addPoRow(it));
+    }
+    function addPoRow(preset = null) {
+      const wrap = document.getElementById('poItems');
+      if (!wrap) return;
+      const row = document.createElement('div');
+      row.className = 'po-row grid grid-cols-1 md:grid-cols-12 gap-2 p-2 rounded-xl border bg-slate-50 dark:bg-slate-800/40';
+      row.innerHTML = `
+        <input class="po-part md:col-span-2 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" placeholder="Part #" />
+        <input class="po-custpn md:col-span-2 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" placeholder="Customer PN" />
+        <input class="po-desc md:col-span-4 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" placeholder="Description" />
+        <input class="po-qty md:col-span-1 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" type="number" step="0.01" placeholder="Qty" />
+        <input class="po-rate md:col-span-2 px-2 py-1.5 text-xs rounded-lg border bg-white dark:bg-slate-900" type="number" step="0.01" placeholder="Rate" />
+        <button type="button" onclick="this.parentElement.remove()" class="md:col-span-1 text-xs text-rose-600 font-semibold">✕</button>
+      `;
+      wrap.appendChild(row);
+      if (preset) {
+        row.querySelector('.po-part').value = preset.partNumber || '';
+        row.querySelector('.po-custpn').value = preset.customerPartNo || '';
+        row.querySelector('.po-desc').value = preset.description || '';
+        row.querySelector('.po-qty').value = preset.qty ?? '';
+        row.querySelector('.po-rate').value = preset.rate ?? '';
+      }
+    }
+    async function savePoForm(e) {
+      e.preventDefault();
+      const status = e.submitter?.dataset?.status || 'Saved';
+      const terms = document.getElementById('poTerms').value.trim();
+      if (!terms) return showToast('Payment Terms is mandatory.', 'error');
+      const items = Array.from(document.querySelectorAll('.po-row')).map(r => ({
+        partNumber: r.querySelector('.po-part').value.trim(),
+        customerPartNo: r.querySelector('.po-custpn').value.trim(),
+        description: r.querySelector('.po-desc').value.trim(),
+        qty: Number(r.querySelector('.po-qty').value || 1),
+        rate: Number(r.querySelector('.po-rate').value || 0),
+        gstRate: 18,
+      }));
+      const existing = window._editingPoId ? (state.data.purchases || []).find(p => p.id === window._editingPoId) : null;
+      const po = {
+        id: existing ? existing.id : uid('po'),
+        poNumber: document.getElementById('poNum').value.trim(),
+        vendor: document.getElementById('poVendor').value.trim(),
+        date: document.getElementById('poDate').value || todayISO(),
+        customerPartNo: document.getElementById('poCustPn').value.trim(),
+        paymentTerms: terms,
+        paymentStatus: document.getElementById('poPayStatus').value,
+        paymentDetails: document.getElementById('poPayNotes').value.trim(),
+        paidAmount: existing?.paidAmount ?? 0,
+        status,
+        items,
+      };
+      state.data.purchases = existing ? state.data.purchases.map(p => p.id === existing.id ? po : p) : [...state.data.purchases, po];
+      window._editingPoId = null;
+      await persistKey('purchases', state.data.purchases);
+      await syncSnapshotToDatabase('save-po');
+      closeModal(); render(); showToast(`PO ${po.poNumber} (${status}).`);
+    }
+    async function updatePoPaymentStatus(id, status) {
+      const po = (state.data.purchases || []).find(p => p.id === id);
+      if (!po) return;
+      po.paymentStatus = status;
+      await persistKey('purchases', state.data.purchases);
+      showToast(`PO payment status: ${status}`);
+    }
+    function openPoPaymentModal(id) {
+      const po = (state.data.purchases || []).find(p => p.id === id);
+      if (!po) return;
+      openModal(`Apply Payment — ${po.poNumber}`, `
+        <form onsubmit="savePoPayment(event, '${id}')" class="space-y-3">
+          <div><label class="block text-xs mb-1">Amount Paid</label><input id="payAmt" type="number" step="0.01" required value="${escapeHtml(po.paidAmount || 0)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          <div><label class="block text-xs mb-1">Internal Payment Details (UTR / Bank / Date)</label><textarea id="payNotes" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border bg-white dark:bg-slate-900">${escapeHtml(po.paymentDetails || '')}</textarea></div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-emerald-600 text-white font-semibold">Apply</button></div>
+        </form>
+      `);
+    }
+    async function savePoPayment(e, id) {
+      e.preventDefault();
+      const po = (state.data.purchases || []).find(p => p.id === id);
+      if (!po) return;
+      po.paidAmount = Number(document.getElementById('payAmt').value || 0);
+      po.paymentDetails = document.getElementById('payNotes').value.trim();
+      const tot = calcPoTotals(po).total;
+      po.paymentStatus = po.paidAmount >= tot && tot > 0 ? 'Paid' : po.paidAmount > 0 ? 'Partial' : 'Unpaid';
+      await persistKey('purchases', state.data.purchases);
+      closeModal(); render(); showToast('Payment applied.');
+    }
+    function openPoPreview(id) {
+      const po = (state.data.purchases || []).find(p => p.id === id);
+      if (!po) return;
+      const html = renderStandardGstInvoiceHtml({
+        docType: 'po', docNumber: po.poNumber, date: po.date, customerPo: po.poNumber, paymentTerms: po.paymentTerms,
+        customer: { name: po.vendor, gstin: '' }, items: po.items,
+        termsNote: po.termsNote || '', docId: po.id, showTermsEditor: true,
+      });
+      openModal(`${po.poNumber} PDF View`, `<div id="printArea">${html}</div>`);
+    }
+    async function deletePo(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
+      state.data.purchases = state.data.purchases.filter(p => p.id !== id);
+      await persistKey('purchases', state.data.purchases);
+      render();
+    }
+
+    function renderExpenses(el) {
+      const list = state.data.expenses || [];
+      el.innerHTML = `
+        <div class="flex justify-between gap-3"><h3 class="font-bold">Expenses</h3><button onclick="openExpenseModal()" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Add Expense</button></div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500"><tr><th class="p-3">Category</th><th class="p-3">Date</th><th class="p-3">Notes</th><th class="p-3 text-right">Amount</th><th class="p-3 text-right">Actions</th></tr></thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${list.map(x => `<tr><td class="p-3 font-semibold">${escapeHtml(x.category)}</td><td class="p-3">${escapeHtml(fmtDateDMY(x.date))}</td><td class="p-3 text-xs">${escapeHtml(x.notes || '')}</td><td class="p-3 text-right font-semibold">${fmtINR(x.amount)}</td><td class="p-3 text-right space-x-1"><button onclick="deleteExpense('${x.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No expenses yet.</td></tr>'}</tbody></table>
+        </div>
+      `;
+    }
+    function openExpenseModal() {
+      openModal('Add Expense', `
+        <form onsubmit="saveExpense(event)" class="space-y-3">
+          <div class="grid grid-cols-3 gap-3">
+            <div><label class="block text-xs mb-1">Category *</label><input id="expCat" required class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Date *</label><input id="expDate" type="date" required value="${todayISO()}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Amount *</label><input id="expAmt" type="number" step="0.01" required class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div><label class="block text-xs mb-1">Notes</label><input id="expNotes" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Save</button></div>
+        </form>
+      `);
+    }
+    async function saveExpense(e) {
+      e.preventDefault();
+      state.data.expenses.push({ id: uid('exp'), category: document.getElementById('expCat').value.trim(), date: document.getElementById('expDate').value, amount: Number(document.getElementById('expAmt').value || 0), notes: document.getElementById('expNotes').value.trim() });
+      await persistKey('expenses', state.data.expenses);
+      closeModal(); render(); showToast('Expense saved.');
+    }
+    async function deleteExpense(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
+      state.data.expenses = state.data.expenses.filter(x => x.id !== id);
+      await persistKey('expenses', state.data.expenses);
+      render();
+    }
+
+    function renderCRM(el) {
+      const leads = state.data.leads || [];
+      el.innerHTML = `
+        <div class="flex justify-between items-center gap-3">
+          <div><h3 class="font-bold">Sales CRM &amp; Enquiries</h3><p class="text-xs text-slate-500">Tracked enquiries / leads: ${leads.length}</p></div>
+          <button onclick="openEnquiryModal()" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">+ Add Enquiry</button>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+              <tr><th class="p-3">Company</th><th class="p-3">Contact</th><th class="p-3">Stage</th><th class="p-3 text-right">Value</th><th class="p-3 text-right">Actions</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+              ${leads.map(l => `<tr>
+                <td class="p-3 font-semibold">${escapeHtml(l.company || '—')}</td>
+                <td class="p-3">${escapeHtml(l.contact || '—')}</td>
+                <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800">${escapeHtml(l.stage || 'New')}</span></td>
+                <td class="p-3 text-right font-semibold">${fmtINR(l.dealValue || 0)}</td>
+                <td class="p-3 text-right space-x-1">
+                  <button onclick="openEnquiryModal('${l.id}')" class="px-2 py-1 rounded-lg border text-xs font-semibold">Edit</button>
+                  <button onclick="deleteEnquiry('${l.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs">Delete</button>
+                </td>
+              </tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">No enquiries yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    function openEnquiryModal(editId = null) {
+      const existing = editId ? (state.data.leads || []).find(l => l.id === editId) : null;
+      window._editingEnquiryId = existing ? existing.id : null;
+      openModal(existing ? 'Edit Enquiry' : 'Add Enquiry', `
+        <form onsubmit="saveEnquiry(event)" class="space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs mb-1">Company *</label><input id="enqCompany" required value="${escapeHtml(existing?.company || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+            <div><label class="block text-xs mb-1">Contact Person</label><input id="enqContact" value="${escapeHtml(existing?.contact || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-xs mb-1">Stage</label><select id="enqStage" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900">${['New', 'Qualified', 'Proposal', 'Won', 'Lost'].map(st => `<option value="${st}" ${(existing?.stage || 'New') === st ? 'selected' : ''}>${st}</option>`).join('')}</select></div>
+            <div><label class="block text-xs mb-1">Est. Value</label><input id="enqVal" type="number" step="0.01" value="${escapeHtml(existing?.dealValue ?? 0)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-slate-900" /></div>
+          </div>
+          <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 text-sm rounded-lg border">Cancel</button><button type="submit" class="px-4 py-2 text-sm rounded-lg bg-brand-600 text-white font-semibold">Save Enquiry</button></div>
+        </form>
+      `);
+    }
+    async function saveEnquiry(e) {
+      e.preventDefault();
+      const existing = window._editingEnquiryId ? (state.data.leads || []).find(l => l.id === window._editingEnquiryId) : null;
+      const item = {
+        id: existing ? existing.id : uid('enq'),
+        company: document.getElementById('enqCompany').value.trim(),
+        contact: document.getElementById('enqContact').value.trim(),
+        stage: document.getElementById('enqStage').value,
+        dealValue: Number(document.getElementById('enqVal').value || 0),
+      };
+      state.data.leads = existing ? state.data.leads.map(l => l.id === existing.id ? item : l) : [...(state.data.leads || []), item];
+      window._editingEnquiryId = null;
+      await persistKey('leads', state.data.leads);
+      await syncSnapshotToDatabase('save-enquiry');
+      closeModal(); render(); showToast('Enquiry saved.');
+    }
+    async function deleteEnquiry(id) {
+      if (!canPerform('delete')) return showToast('Delete not permitted.', 'error');
+      state.data.leads = (state.data.leads || []).filter(l => l.id !== id);
+      await persistKey('leads', state.data.leads);
+      render();
+    }
+    function renderAccounting(el) { el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">Accounts: ${(state.data.accounts || []).length}</div>`; }
+    function renderGST(el) {
+      const taxDocs = (state.data.invoices || []).filter(d => (d.docType || 'tax') === 'tax' && (d.status || 'Draft') !== 'Draft');
+      const sum = taxDocs.reduce((a, d) => { const t = calcDocTotals(d, state.data.customers.find(c => c.id === d.customerId)); a.taxable += t.taxable; a.cgst += t.cgst; a.sgst += t.sgst; a.igst += t.igst; return a; }, { taxable: 0, cgst: 0, sgst: 0, igst: 0 });
+      el.innerHTML = `<div class="grid grid-cols-2 md:grid-cols-4 gap-4"><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">Taxable: <strong>${fmtINR(sum.taxable)}</strong></div><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">CGST: <strong>${fmtINR(sum.cgst)}</strong></div><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">SGST: <strong>${fmtINR(sum.sgst)}</strong></div><div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border">IGST: <strong>${fmtINR(sum.igst)}</strong></div></div>`;
+    }
+    function renderReports(el) {
+      el.innerHTML = `<div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border flex flex-wrap items-center gap-3"><span class="text-sm">Supabase PostgreSQL is the cloud database for this ERP.</span><button onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Refresh from Supabase</button></div>`;
+    }
+    function renderSettings(el) {
+      const s = state.data.settings;
+      const role = getCurrentRole();
+      const perms = s.userPermissions || {};
+      const users = s.users || [];
+      if (state.settingsTab === 'cloud') state.settingsTab = 'general';
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-2 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 w-fit">
+            <button onclick="state.settingsTab='general'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.settingsTab === 'general' ? 'bg-brand-600 text-white' : ''}">General &amp; DB</button>
+            <button onclick="state.settingsTab='templates'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.settingsTab === 'templates' ? 'bg-brand-600 text-white' : ''}">Invoice Templates</button>
+            <button onclick="state.settingsTab='roles'; render();" class="px-4 py-2 rounded-lg text-sm font-semibold ${state.settingsTab === 'roles' ? 'bg-brand-600 text-white' : ''}">Roles &amp; Users</button>
+          </div>
+          <div class="flex items-center gap-2 text-xs bg-white dark:bg-slate-900 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800">
+            <span class="text-slate-500">Active Role:</span>
+            <select onchange="switchActiveRole(this.value)" class="font-semibold bg-transparent focus:outline-none">
+              <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin</option>
+              <option value="user" ${role === 'user' ? 'selected' : ''}>User</option>
+            </select>
+          </div>
+        </div>
+
+        ${state.settingsTab === 'general' ? `
+          <div class="space-y-5">
+            <form onsubmit="saveSettingsForm(event)" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-5">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div><label class="block text-xs font-medium mb-1">Company Name</label><input id="setCompany" value="${escapeHtml(s.companyName)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                <div><label class="block text-xs font-medium mb-1">GSTIN</label><input id="setGstin" value="${escapeHtml(s.gstin)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">State Code</label><input id="setState" value="${escapeHtml(s.stateCode)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div><label class="block text-xs font-medium mb-1">Phone</label><input id="setPhone" value="${escapeHtml(s.phone || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                <div><label class="block text-xs font-medium mb-1">Email</label><input id="setEmail" value="${escapeHtml(s.email || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                <div><label class="block text-xs font-medium mb-1">Address</label><input id="setAddress" value="${escapeHtml(s.address || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div><label class="block text-xs font-medium mb-1">Invoice Prefix</label><input id="setInvPrefix" value="${escapeHtml(s.invoicePrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">Quotation Prefix</label><input id="setQtnPrefix" value="${escapeHtml(s.quotationPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">Proforma Prefix</label><input id="setPiPrefix" value="${escapeHtml(s.proformaPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                <div><label class="block text-xs font-medium mb-1">SKU Prefix</label><input id="setSkuPrefix" value="${escapeHtml(s.skuPrefix)}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-medium mb-1">Company Logo</label>
+                  <input type="file" accept="image/*" onchange="handleLogoUpload(this)" class="text-xs" />
+                  ${s.logoData ? `<img src="${s.logoData}" class="h-12 mt-2 object-contain border rounded p-1 bg-white" />` : ''}
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div><label class="block text-xs font-medium mb-1">Bank Name</label><input id="setBankName" value="${escapeHtml(s.bank?.bankName || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                  <div><label class="block text-xs font-medium mb-1">Account No</label><input id="setBankAcc" value="${escapeHtml(s.bank?.accountNo || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                  <div><label class="block text-xs font-medium mb-1">IFSC</label><input id="setBankIfsc" value="${escapeHtml(s.bank?.ifsc || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+                  <div><label class="block text-xs font-medium mb-1">Branch</label><input id="setBankBranch" value="${escapeHtml(s.bank?.branch || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent" /></div>
+                </div>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2 pt-2">
+                <div class="space-x-2">
+                  <button type="button" onclick="loadDemoData()" class="px-3 py-2 rounded-lg border text-xs font-semibold">Load Demo Data</button>
+                  <button type="button" onclick="resetCleanData()" class="px-3 py-2 rounded-lg border border-rose-300 text-rose-600 text-xs font-semibold">Clear All Data</button>
+                </div>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold">Save Settings</button>
+              </div>
+            </form>
+
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div><h3 class="font-bold text-base">Supabase PostgreSQL · Real-time Synchronization</h3>
+              <p class="text-xs text-slate-500 mt-1">Replaces API snapshot, GitHub, Google Drive and JSON integrations. Syncs ERP changes to a secured PostgreSQL row, and listens for updates on other devices.</p></div>
+            <form onsubmit="saveSupabaseConfig(event)" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div><label for="supaUrl" class="block text-xs font-medium mb-1">Supabase Project URL</label><input id="supaUrl" type="url" required placeholder="https://project.supabase.co" value="${escapeHtml(supaConfig().url || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              <div><label for="supaKey" class="block text-xs font-medium mb-1">Publishable / anon key (never service_role)</label><input id="supaKey" required type="password" placeholder="sb_publishable_..." value="${escapeHtml(supaConfig().key || '')}" class="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono" /></div>
+              <div class="md:col-span-2"><button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Save & Connect</button></div>
+            </form>
+            ${supaSync.user ? `<div class="text-sm">Signed in as <strong>${escapeHtml(supaSync.user.email)}</strong> <button type="button" onclick="supabaseSignOut()" class="ml-2 px-3 py-1.5 rounded-lg border text-xs">Sign Out</button></div>` : `
+            <form onsubmit="supabaseSignIn(event)" class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+              <div><label for="supaEmail" class="block text-xs mb-1">Supabase Auth Email</label><input id="supaEmail" type="email" autocomplete="username" required class="w-full px-3 py-2 rounded-lg border bg-transparent text-sm" /></div>
+              <div><label for="supaPassword" class="block text-xs mb-1">Password</label><input id="supaPassword" type="password" autocomplete="current-password" required class="w-full px-3 py-2 rounded-lg border bg-transparent text-sm" /></div>
+              <button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Sign In</button>
+            </form>`}
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-sm space-y-1">
+              <div><strong>Status:</strong> <span id="supaStatus">${escapeHtml(supaSync.status)}</span></div>
+              <div><strong>Cloud Revision:</strong> ${supaSync.revision ?? 'Not initialized'}</div>
+              <div><strong>Last Push:</strong> ${escapeHtml(supaSync.lastSync ? new Date(supaSync.lastSync).toLocaleString() : 'Never')}</div>
+              <div class="text-xs text-slate-500">Local IndexedDB cache is retained for offline use. Changes sync after saving. In case of a concurrent edit, pulling cloud data discards unsynced local changes.</div>
+            </div>
+            <div class="flex flex-wrap gap-2"><button type="button" onclick="syncSnapshotToDatabase('manual')" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">Push Now</button>
+              <button type="button" onclick="pullSnapshotFromDatabase()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Pull Latest</button></div>
+            <p class="text-xs text-amber-700 dark:text-amber-300">Before connecting: run the accompanying Supabase SQL setup and create the authorized users under Supabase Authentication. Do not paste a secret or service-role key into this page. Application Roles & Users is a separate legacy local feature, not Supabase authorization.</p>
+          </div>
+        </div>
+        ` : state.settingsTab === 'roles' ? `
+          <div class="space-y-5">
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-bold text-sm">User Role Permissions</h3>
+                  <p class="text-xs text-slate-500">Control what the <strong>User</strong> role can do. <strong>Admin</strong> always has full access.</p>
+                </div>
+                <button type="button" onclick="openTestLoginModal()" class="px-3.5 py-2 rounded-lg border border-brand-600 text-brand-600 text-xs font-semibold">Sign In with Credentials</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canEditDocs !== false ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canEditDocs', this.checked)" />
+                  <span>Create &amp; Edit Sales Docs</span>
+                </label>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canDeleteRecords ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canDeleteRecords', this.checked)" />
+                  <span>Delete Records</span>
+                </label>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canManageSettings ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canManageSettings', this.checked)" />
+                  <span>Manage Settings &amp; Users</span>
+                </label>
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <input type="checkbox" ${perms.canSyncDb !== false ? 'checked' : ''} ${role !== 'admin' ? 'disabled' : ''} onchange="toggleUserPermission('canSyncDb', this.checked)" />
+                  <span>Sync Snapshot to DB</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+              <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h3 class="font-bold text-sm">Users Directory &amp; Login Credentials</h3>
+                <button type="button" onclick="openRoleUserModal()" ${role !== 'admin' ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-lg bg-brand-600 disabled:opacity-50 text-white text-xs font-semibold">+ Add User</button>
+              </div>
+              <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+                  <tr><th class="p-3">Name</th><th class="p-3">Email (Login ID)</th><th class="p-3">Password</th><th class="p-3">Role</th><th class="p-3">Status</th><th class="p-3 text-right">Actions</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                  ${users.map(u => `<tr>
+                    <td class="p-3 font-semibold">${escapeHtml(u.name)}</td>
+                    <td class="p-3 text-xs font-mono">${escapeHtml(u.email)}</td>
+                    <td class="p-3 text-xs font-mono">${u.password ? '••••••••' : 'Not set'}</td>
+                    <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.role === 'admin' ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-700'}">${escapeHtml((u.role || 'user').toUpperCase())}</span></td>
+                    <td class="p-3 text-xs">${u.active !== false ? 'Active' : 'Disabled'}</td>
+                    <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                      <button type="button" onclick="openRoleUserModal('${u.id}')" ${role !== 'admin' ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border text-xs font-semibold disabled:opacity-50">Edit</button>
+                      <button type="button" onclick="deleteRoleUser('${u.id}')" ${role !== 'admin' ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs disabled:opacity-50">Delete</button>
+                    </td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+              <h3 class="font-bold text-sm">Select Invoice Template (5 Styles)</h3>
+              ${TEMPLATES.map(t => `<label class="flex items-start gap-3 p-3 rounded-xl border cursor-pointer ${s.invoiceTemplate === t.id ? 'border-brand-600 bg-brand-50/50 dark:bg-brand-900/20' : 'border-slate-200 dark:border-slate-800'}">
+                <input type="radio" name="tpl" value="${t.id}" ${s.invoiceTemplate === t.id ? 'checked' : ''} onchange="selectInvoiceTemplate(this.value)" />
+                <div><div class="font-semibold text-sm">${t.name}</div><div class="text-xs text-slate-500">${t.desc}</div></div>
+              </label>`).join('')}
+            </div>
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-sm">Live Template Preview</h3>
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">${escapeHtml(s.invoiceTemplate || 'classic')}</span>
+              </div>
+              <div id="templateLivePreview">${renderTemplatePreviewHtml(s.invoiceTemplate || 'classic')}</div>
+            </div>
+          </div>
+        `}
+      `;
+    }
+
+    function handleLogoUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        state.data.settings.logoData = String(reader.result || '');
+        await persistKey('settings', state.data.settings);
+        render();
+        showToast('Logo uploaded.');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function saveSettingsForm(e) {
+      e.preventDefault();
+      const s = state.data.settings;
+      s.companyName = document.getElementById('setCompany').value.trim() || 'MAX INTERCONNECT';
+      s.gstin = document.getElementById('setGstin').value.trim().toUpperCase();
+      s.stateCode = (document.getElementById('setState').value.trim() || '29').padStart(2, '0');
+      s.phone = document.getElementById('setPhone')?.value.trim() || s.phone || '';
+      s.email = document.getElementById('setEmail')?.value.trim() || s.email || '';
+      s.address = document.getElementById('setAddress')?.value.trim() || s.address || '';
+      s.invoicePrefix = document.getElementById('setInvPrefix').value.trim() || 'MAX-2026-';
+      s.quotationPrefix = document.getElementById('setQtnPrefix').value.trim() || 'QTN-2026-';
+      s.proformaPrefix = document.getElementById('setPiPrefix').value.trim() || 'PI-2026-';
+      s.skuPrefix = document.getElementById('setSkuPrefix').value.trim() || 'SKU-';
+      s.bank = {
+        ...s.bank,
+        bankName: document.getElementById('setBankName').value.trim(),
+        accountNo: document.getElementById('setBankAcc').value.trim(),
+        ifsc: document.getElementById('setBankIfsc').value.trim().toUpperCase(),
+        branch: document.getElementById('setBankBranch').value.trim(),
+      };
+      await persistKey('settings', s);
+      await syncSnapshotToDatabase('settings-save');
+      render();
+      showToast('Settings saved.');
+    }
+
+    async function loadDemoData() {
+      state.data = mergeSnapshot({
+        ...getEmptyData(),
+        customers: [
+          { id: 'c1', name: 'Apex Telecom Systems', gstin: '29AABCA1234F1Z5', stateCode: '29', phone: '+91 80 4123 9000', email: 'procurement@apextelecom.in', paymentTerms: 'Net 30 Days', billingAddress: 'Peenya Industrial Area, Bengaluru, KA', shippingAddress: 'Peenya Industrial Area, Bengaluru, KA' },
+        ],
+        products: [
+          { id: 'p1', sku: 'SKU-001', name: 'Cat6A Shielded Patch Cord 2m', hsn: '8544', unit: 'pcs', rate: 320, gstRate: 18, stock: 250, reorderLevel: 50 },
+        ],
+      });
+      await persistKey('settings', state.data.settings);
+      render();
+      showToast('Demo data loaded.');
+    }
+
+    async function resetCleanData() {
+      state.data = getEmptyData();
+      await persistKey('settings', state.data.settings);
+      render();
+      showToast('All records cleared.');
+    }
+
+    window.addEventListener('online', updateNetworkBadge);
+    window.addEventListener('offline', updateNetworkBadge);
+    window.addEventListener('DOMContentLoaded', async () => {
+      state.dark = localStorage.getItem('MAX_ERP_DARK') === '1';
+      document.documentElement.classList.toggle('dark', state.dark);
+      state.data = await loadFromDB();
+      updateNetworkBadge();
+      render();
+      await initializeSupabase();
+    });
+  </script>
+</body>
+</html>
