@@ -522,17 +522,23 @@
       };
 
       try {
-        let sha = undefined;
-        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}`, { headers });
-        if (getRes.ok) {
-          const existing = await getRes.json();
-          sha = existing.sha;
-        } else if (getRes.status !== 404) {
+        const fetchLatestSha = async () => {
+          const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`, {
+            headers,
+            cache: 'no-store',
+          });
+          if (getRes.ok) {
+            const existing = await getRes.json();
+            return existing.sha || undefined;
+          }
+          if (getRes.status === 404) return undefined;
           throw new Error(`GET HTTP ${getRes.status}`);
-        }
+        };
 
         const content = encodeUtf8Base64(JSON.stringify(state.data, null, 2));
-        const putRes = await fetch(apiUrl, {
+        let sha = await fetchLatestSha();
+
+        let putRes = await fetch(apiUrl, {
           method: 'PUT',
           headers,
           body: JSON.stringify({
@@ -542,7 +548,30 @@
             ...(sha ? { sha } : {}),
           }),
         });
-        if (!putRes.ok) throw new Error(`PUT HTTP ${putRes.status}`);
+
+        // Retry once on 409 Conflict by re-fetching the latest SHA from GitHub
+        if (putRes.status === 409) {
+          sha = await fetchLatestSha();
+          putRes = await fetch(apiUrl, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              message: `ERP auto-sync (${reason}) - ${new Date().toISOString()}`,
+              content,
+              branch,
+              ...(sha ? { sha } : {}),
+            }),
+          });
+        }
+
+        if (!putRes.ok) {
+          let errDetail = `PUT HTTP ${putRes.status}`;
+          try {
+            const errJson = await putRes.json();
+            if (errJson?.message) errDetail += ` (${errJson.message})`;
+          } catch (_) {}
+          throw new Error(errDetail);
+        }
         s.lastGithubSync = new Date().toISOString();
         s.lastGithubStatus = `Synced (${reason})`;
         try { localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(state.data)); } catch (_) {}
