@@ -165,7 +165,16 @@ def snapshot_view(request):
 
 
 def health_view(_request):
-    return add_cors_headers(JsonResponse({"ok": True, "service": "MAX INTERCONNECT ERP Django API"}))
+    return add_cors_headers(
+        JsonResponse(
+            {
+                "ok": True,
+                "service": "MAX INTERCONNECT ERP Django API",
+                "database": connection.vendor,
+                "persistent": connection.vendor == "postgresql",
+            }
+        )
+    )
 
 
 urlpatterns = [

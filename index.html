@@ -207,7 +207,7 @@
           customNote: 'TERMS & CONDITIONS:\n1) Delivery Lead Time: 4-6 weeks\n2) Warranty: 12 Months for Manufacturing defects Only\n3) Delivery Terms: FOR Bangalore\n4) Payment Terms: 100% advance payment\n5) Test Report & COC: Will be provided along with the shipment',
           apiEndpoint: '/api/snapshot',
           apiToken: '',
-          autoSyncDb: false,
+          autoSyncDb: true,
           lastCloudSync: '',
           lastSyncStatus: 'Never synced',
           driveFolder: 'MAX_INTERCONNECT_BACKUPS',
@@ -2367,8 +2367,8 @@
       state.dark = localStorage.getItem('MAX_ERP_DARK') === '1';
       document.documentElement.classList.toggle('dark', state.dark);
       state.data = await loadFromDB();
-      if (navigator.onLine && state.data.settings?.autoSyncDb) {
-        pullSnapshotFromDatabase().catch(() => {});
+      if (navigator.onLine) {
+        await pullSnapshotFromDatabase().catch(() => {});
       }
       updateNetworkBadge();
       render();
